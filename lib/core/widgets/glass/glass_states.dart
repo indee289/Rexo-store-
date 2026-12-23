@@ -319,3 +319,73 @@ class GlassListSkeleton extends StatelessWidget {
     );
   }
 }
+
+/// A consistent content width even when there is no action button.
+class CampaignEmptyState extends StatelessWidget {
+  const CampaignEmptyState({
+    super.key,
+    required this.icon,
+    required this.title,
+    required this.message,
+    this.onBrowse,
+    this.inline = false,
+  });
+
+  final IconData icon;
+  final String title;
+  final String message;
+  final VoidCallback? onBrowse;
+  final bool inline;
+
+  @override
+  Widget build(BuildContext context) {
+    final content = Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: inline ? 80 : 92,
+          height: inline ? 80 : 92,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: inline ? Colors.transparent : AppColors.primaryBg,
+            border: inline ? Border.all(color: AppColors.textPrimary, width: 2) : null,
+          ),
+          child: Icon(icon, size: 42,
+              color: inline ? AppColors.textPrimary : AppColors.primary),
+        ),
+        const SizedBox(height: 20),
+        Text(title, textAlign: TextAlign.center,
+            style: AppTextStyles.title2.copyWith(
+              color: AppColors.textPrimary, fontWeight: FontWeight.w700,
+            )),
+        AppSpacing.gapSm,
+        Text(message, textAlign: TextAlign.center,
+            style: AppTextStyles.body.copyWith(
+              height: 1.45, color: AppColors.textSecondary,
+            )),
+        if (onBrowse != null) ...[
+          AppSpacing.gapXl,
+          GlassButton(label: 'Browse campaigns',
+              size: GlassButtonSize.large, onPressed: onBrowse),
+        ],
+      ],
+    );
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+      child: Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 600),
+          child: inline
+              ? SizedBox(width: double.infinity, child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 20), child: content))
+              : GlassCard(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 40),
+                  child: content,
+                ),
+        ),
+      ),
+    );
+  }
+}

@@ -17,242 +17,293 @@ import '../providers/profile_provider.dart';
 import '../widgets/profile_completeness.dart';
 import 'edit_profile_screen.dart';
 
-/// Profile screen — liquid glass, rebuilt layout.
-///
-/// The previous screen was an Instagram clone: a centred-handle top bar with a
-/// hairline divider, a horizontal avatar-beside-stats row, bordered white
-/// action buttons, a row of outlined circular "highlights", and an
-/// underline icon tab bar over a 3-up zero-gutter photo grid.
-///
-/// None of that structure remains. The layout is now:
-///
-///   1. collapsing large-title header (no divider, frosts on scroll),
-///   2. a glass hero card — large avatar, name + verified badge, role chip,
-///      bio — which gives the identity block its own surface instead of
-///      competing with the stats,
-///   3. followers / following as glass stat pills,
-///   4. Edit profile / Share profile as glass buttons,
-///   5. Wallet / Campaigns / Admin as a labelled glass tile grid, replacing the
-///      outlined circles that had no affordance and clipped their labels,
-///   6. a glass segmented control over the campaign grid, replacing the
-///      icon-only underline tabs.
-///
-/// Providers, routes, the share text, the logout flow and the completeness
-/// nudge are unchanged.
-class ProfileScreen extends ConsumerWidget {
+/// A single scrollable profile with a shared header for the two grids.
+class ProfileScreen extends ConsumerStatefulWidget {
   const ProfileScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final profileAsync = ref.watch(currentUserProfileProvider);
+  ConsumerState<ProfileScreen> createState() => _ProfileScreenState();
+}
 
-    return GlassScaffold(
-      padBodyForAppBar: false,
-      body: profileAsync.when(
-        data: (profileState) => _Body(profileState: profileState),
-        loading: () => const _ProfileSkeleton(),
-        error: (error, _) => CustomScrollView(
+class _ProfileScreenState extends ConsumerState<ProfileScreen> {
+  bool _saved = false;
+
+  void _edit() {
+    Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => const EditProfileScreen()),
+    );
+  }
+
+  Future<void> _refresh() async {
+    try {
+      await Future.wait<dynamic>([
+        ref.refresh(currentUserProfileProvider.future),
+        ref.refresh(currentUserFollowersCountProvider.future),
+        ref.refresh(currentUserFollowingCountProvider.future),
+        ref.refresh(myCampaignsListProvider.future),
+        if (_saved) ref.refresh(savedCampaignsListProvider.future),
+      ]);
+    } catch (_) {
+      // The affected section displays a retry action.
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final account = ref.watch(currentUserProfileProvider);
+    final profile = account.valueOrNull?.profile;
+    final handle = (profile?['username'] ?? '').toString().trim();
+    final verified = profile?['isVerified'] == true;
+    final name = (profile?['name'] ?? 'Profile').toString().trim();
+    final admin = ref.watch(isAdminProvider);
+    final posted = ref.watch(myCampaignsListProvider);
+    final items = _saved ? ref.watch(savedCampaignsListProvider) : posted;
+
+    return Scaffold(
+      backgroundColor: Colors.white,
+      appBar: AppBar(
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        automaticallyImplyLeading: false,
+        centerTitle: false,
+        titleSpacing: 16,
+        title: Row(children: [
+          Flexible(child: Text(handle.isEmpty ? name : handle,
+              maxLines: 1, overflow: TextOverflow.ellipsis,
+              style: AppTextStyles.title2.copyWith(
+                color: AppColors.textPrimary, fontWeight: FontWeight.w800,
+              ))),
+          if (verified) ...[
+            const SizedBox(width: 5),
+            const Icon(Icons.verified, color: Color(0xFF1687DB), size: 19,
+                semanticLabel: 'Verified'),
+          ],
+        ]),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.settings_outlined),
+            tooltip: 'Settings',
+            onPressed: () => context.push('/settings'),
+          ),
+          PopupMenuButton<String>(
+            icon: const Icon(Icons.menu),
+            tooltip: 'Profile menu',
+            onSelected: (value) {
+              if (value == 'logout') {
+                _confirmLogout(context, ref);
+              } else {
+                context.push(value);
+              }
+            },
+            itemBuilder: (_) => const [
+              PopupMenuItem(value: '/linked-accounts', child: Text('Linked accounts')),
+              PopupMenuItem(value: 'logout', child: Text('Log out')),
+            ],
+          ),
+        ],
+      ),
+      body: RefreshIndicator(
+        color: AppColors.primary,
+        onRefresh: _refresh,
+        child: CustomScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
           slivers: [
-            const GlassLargeTitleHeader(
-              title: 'Profile',
-              automaticallyImplyLeading: false,
-            ),
-            SliverFillRemaining(
-              hasScrollBody: false,
-              child: GlassErrorState(
-                title: 'Failed to load profile',
-                onRetry: () => ref.invalidate(currentUserProfileProvider),
+            if (profile == null)
+              SliverFillRemaining(
+                hasScrollBody: false,
+                child: account.isLoading
+                    ? const Center(child: GlassLoader())
+                    : GlassErrorState(
+                        title: 'Could not load profile',
+                        onRetry: () => ref.invalidate(currentUserProfileProvider),
+                      ),
+              )
+            else ...[
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(children: [
+                        _Avatar(imageUrl: profile['profileImage']?.toString(), name: name),
+                        AppSpacing.gapSm,
+                        _stat('Posts', posted.whenData((list) => list.length)),
+                        _stat('Followers', ref.watch(currentUserFollowersCountProvider)),
+                        _stat('Following', ref.watch(currentUserFollowingCountProvider)),
+                      ]),
+                      AppSpacing.gapMd,
+                      Text(name, style: AppTextStyles.headline.copyWith(
+                        fontWeight: FontWeight.w700, color: AppColors.textPrimary,
+                      )),
+                      Text(_role((profile['role'] ?? 'creator').toString()),
+                          style: AppTextStyles.subheadline.copyWith(color: AppColors.textSecondary)),
+                      if ((profile['bio'] ?? '').toString().trim().isNotEmpty) ...[
+                        AppSpacing.gapXs,
+                        Text(profile['bio'].toString().trim(),
+                            style: AppTextStyles.subheadline.copyWith(
+                              height: 1.36, color: AppColors.textPrimary,
+                            )),
+                      ],
+                      AppSpacing.gapMd,
+                      Row(children: [
+                        Expanded(child: _action('Edit profile', _edit)),
+                        AppSpacing.gapSm,
+                        Expanded(child: _action('Share profile', () => _shareProfile(context, handle))),
+                        AppSpacing.gapSm,
+                        Tooltip(
+                          message: 'Linked accounts',
+                          child: _action('', () => context.push('/linked-accounts')),
+                        ),
+                      ]),
+                      if (ProfileCompleteness.percent(profile) < 100)
+                        TextButton(
+                          onPressed: _edit,
+                          child: Text('Complete profile · ${ProfileCompleteness.percent(profile)}%'),
+                        ),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 16),
+                        child: Wrap(spacing: 12, runSpacing: 10, children: [
+                          _shortcut('Wallet', AppIcons.wallet_1, '/wallet'),
+                          _shortcut('Campaigns', AppIcons.volume_high, '/my-campaigns'),
+                          if (admin) _shortcut('Admin', AppIcons.shield_tick, '/admin'),
+                        ]),
+                      ),
+                    ],
+                  ),
+                ),
               ),
-            ),
+              SliverToBoxAdapter(child: DecoratedBox(
+                decoration: const BoxDecoration(
+                  border: Border(top: BorderSide(color: AppColors.border)),
+                ),
+                child: Row(children: [
+                  _tab(false, 'My campaigns', Icons.grid_on),
+                  _tab(true, 'Saved', Icons.bookmark_border),
+                ]),
+              )),
+              items.when(
+                loading: () => const SliverToBoxAdapter(
+                  child: Padding(padding: EdgeInsets.all(32), child: Center(child: GlassLoader())),
+                ),
+                error: (_, __) => SliverToBoxAdapter(
+                  child: GlassErrorState(
+                    compact: true,
+                    title: _saved ? 'Could not load saved campaigns' : 'Could not load campaigns',
+                    onRetry: () => ref.invalidate(_saved ? savedCampaignsListProvider : myCampaignsListProvider),
+                  ),
+                ),
+                data: (rows) {
+                  if (rows.isEmpty) {
+                    return SliverToBoxAdapter(child: CampaignEmptyState(
+                      inline: true,
+                      icon: _saved ? Icons.bookmark_border : AppIcons.volume_high,
+                      title: _saved ? 'No saved campaigns' : 'No campaigns yet',
+                      message: _saved
+                          ? 'Tap the bookmark on a campaign to save it here.'
+                          : 'Campaigns you post will appear here.',
+                    ));
+                  }
+                  return SliverGrid(
+                    gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: 3, crossAxisSpacing: 2,
+                      mainAxisSpacing: 2, childAspectRatio: 0.8,
+                    ),
+                    delegate: SliverChildBuilderDelegate(
+                      (_, index) => _CampaignTile(campaign: rows[index]),
+                      childCount: rows.length,
+                    ),
+                  );
+                },
+              ),
+            ],
           ],
         ),
       ),
     );
   }
-}
 
-class _Body extends ConsumerWidget {
-  const _Body({required this.profileState});
+  String _role(String role) => role.isEmpty ? 'Creator' : role[0].toUpperCase() + role.substring(1).toLowerCase();
 
-  final ProfileState profileState;
+  Widget _stat(String label, AsyncValue<int> number) {
+    final n = number.valueOrNull;
+    final value = n == null ? '—' : n >= 1000000 ? '${(n / 1000000).toStringAsFixed(1)}M'
+        : n >= 1000 ? '${(n / 1000).toStringAsFixed(1)}K' : '$n';
+    return Expanded(child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 2),
+      child: Column(children: [
+        FittedBox(fit: BoxFit.scaleDown, child: Text(value,
+            style: AppTextStyles.title3.copyWith(fontWeight: FontWeight.w800))),
+        AppSpacing.gapXs,
+        FittedBox(fit: BoxFit.scaleDown, child: Text(label, maxLines: 1,
+            style: AppTextStyles.footnote.copyWith(color: AppColors.textPrimary))),
+      ]),
+    ));
+  }
 
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final profile = profileState.profile;
-    if (profile == null) {
-      return const CustomScrollView(
-        slivers: [
-          GlassLargeTitleHeader(
-            title: 'Profile',
-            automaticallyImplyLeading: false,
-          ),
-          SliverFillRemaining(
-            hasScrollBody: false,
-            child: GlassEmptyState(
-              icon: AppIcons.user,
-              title: 'No profile data',
-              message: 'We could not read your profile. Try again shortly.',
-            ),
-          ),
-        ],
-      );
-    }
-
-    final isAdmin = ref.watch(isAdminProvider);
-    final name = (profile['name'] ?? 'User').toString();
-    final handle = (profile['username'] ?? '').toString();
-    final role = (profile['role'] ?? 'creator').toString();
-    final avatarUrl = profile['profileImage'] as String?;
-    final bio = (profile['bio'] ?? '').toString();
-    final isVerified = profile['isVerified'] == true;
-
-    return CustomScrollView(
-      physics: const BouncingScrollPhysics(),
-      slivers: [
-        GlassLargeTitleHeader(
-          title: 'Profile',
-          automaticallyImplyLeading: false,
-          actions: [
-            GlassIconButton(
-              icon: AppIcons.setting_2,
-              tooltip: 'Settings',
-              size: 36,
-              iconSize: 19,
-              onTap: () => context.push('/settings'),
-            ),
-            GlassIconButton(
-              icon: AppIcons.logout,
-              tooltip: 'Log out',
-              size: 36,
-              iconSize: 19,
-              onTap: () => _confirmLogout(context, ref),
-            ),
-          ],
-        ),
-
-        // 2 — identity hero card
-        SliverToBoxAdapter(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(
-              AppSpacing.lg,
-              AppSpacing.sm,
-              AppSpacing.lg,
-              AppSpacing.lg,
-            ),
-            child: _HeroCard(
-              name: name,
-              handle: handle,
-              role: role,
-              bio: bio,
-              avatarUrl: avatarUrl,
-              isVerified: isVerified,
-            ),
-          ),
-        ),
-
-        // 3 — stat pills
-        const SliverToBoxAdapter(child: _StatPills()),
-
-        // 4 — primary actions
-        SliverToBoxAdapter(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(
-              AppSpacing.lg,
-              AppSpacing.lg,
-              AppSpacing.lg,
-              AppSpacing.sm,
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: GlassButton(
-                    label: 'Edit profile',
-                    icon: AppIcons.edit,
-                    size: GlassButtonSize.small,
-                    onPressed: () => Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (_) => const EditProfileScreen(),
-                      ),
-                    ),
-                  ),
-                ),
-                AppSpacing.gapSm,
-                Expanded(
-                  child: GlassButton.glass(
-                    label: 'Share',
-                    icon: AppIcons.share,
-                    size: GlassButtonSize.small,
-                    onPressed: () => _shareProfile(context, handle),
-                  ),
-                ),
-                AppSpacing.gapSm,
-                GlassIconButton(
-                  icon: AppIcons.user_add,
-                  tooltip: 'Linked accounts',
-                  size: 38,
-                  iconSize: 19,
-                  onTap: () => context.push('/linked-accounts'),
-                ),
-              ],
-            ),
-          ),
-        ),
-
-        // 5 — completeness nudge (hides itself at 100%)
-        SliverToBoxAdapter(
-          child: ProfileCompletenessCard(
-            profile: profile,
-            onComplete: () => Navigator.of(context).push(
-              MaterialPageRoute(builder: (_) => const EditProfileScreen()),
-            ),
-          ),
-        ),
-
-        // 6 — shortcut tiles
-        SliverToBoxAdapter(
-          child: GlassSection(
-            title: 'Shortcuts',
-            separated: false,
-            padding: const EdgeInsets.fromLTRB(
-              AppSpacing.lg,
-              AppSpacing.md,
-              AppSpacing.lg,
-              AppSpacing.lg,
-            ),
-            children: [
-              GlassTileGrid(
-                columns: isAdmin ? 3 : 2,
-                tiles: [
-                  GlassTile(
-                    icon: AppIcons.wallet_1,
-                    label: 'Wallet',
-                    onTap: () => context.push('/wallet'),
-                  ),
-                  GlassTile(
-                    icon: AppIcons.volume_high,
-                    label: 'Campaigns',
-                    onTap: () => context.push('/my-campaigns'),
-                  ),
-                  if (isAdmin)
-                    GlassTile(
-                      icon: AppIcons.shield_tick,
-                      label: 'Admin',
-                      color: AppColors.accentIndigo,
-                      onTap: () => context.push('/admin'),
-                    ),
-                ],
-              ),
-            ],
-          ),
-        ),
-
-        // 7 — segmented control + campaign grid
-        const SliverToBoxAdapter(child: _CampaignTabs()),
-
-        // Clear the floating nav dock.
-        const SliverToBoxAdapter(child: SizedBox(height: AppSpacing.xxl)),
-      ],
+  Widget _action(String label, VoidCallback onTap) {
+    return Material(
+      color: const Color(0xFFF0F1F3),
+      borderRadius: AppRadius.allSm,
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(onTap: onTap, child: SizedBox(
+        height: 44,
+        width: label.isEmpty ? 44 : double.infinity,
+        child: Center(child: label.isEmpty
+            ? const Icon(AppIcons.user_add, size: 20, semanticLabel: 'Linked accounts')
+            : Padding(padding: const EdgeInsets.symmetric(horizontal: 6),
+                child: FittedBox(fit: BoxFit.scaleDown, child: Text(label,
+                  style: AppTextStyles.subheadline.copyWith(fontWeight: FontWeight.w600))))),
+      )),
     );
+  }
+
+  Widget _shortcut(String label, IconData icon, String path) {
+    return InkWell(
+      onTap: () => context.push(path),
+      borderRadius: AppRadius.allSm,
+      child: SizedBox(width: 78, child: Column(children: [
+        Container(
+          height: 60, width: 60,
+          decoration: BoxDecoration(shape: BoxShape.circle,
+              border: Border.all(color: AppColors.systemGray4)),
+          child: Icon(icon, size: 26, color: AppColors.textPrimary),
+        ),
+        const SizedBox(height: 6),
+        FittedBox(fit: BoxFit.scaleDown, child: Text(label, style: AppTextStyles.caption1)),
+      ])),
+    );
+  }
+
+  Widget _tab(bool saved, String label, IconData icon) {
+    final active = saved == _saved;
+    return Expanded(child: Semantics(
+      selected: active, button: true,
+      child: InkWell(
+        onTap: () => setState(() => _saved = saved),
+        child: Container(
+          alignment: Alignment.center,
+          height: 50,
+          decoration: BoxDecoration(border: Border(bottom: BorderSide(
+            color: active ? AppColors.textPrimary : AppColors.border,
+            width: active ? 2 : 1,
+          ))),
+          child: FittedBox(fit: BoxFit.scaleDown, child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 21, color: active ? AppColors.textPrimary : AppColors.textSecondary),
+              AppSpacing.gapSm,
+              Text(label, style: AppTextStyles.footnote.copyWith(
+                color: active ? AppColors.textPrimary : AppColors.textSecondary,
+                fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+              )),
+            ],
+          )),
+        ),
+      ),
+    ));
   }
 
   Future<void> _confirmLogout(BuildContext context, WidgetRef ref) async {
@@ -265,7 +316,7 @@ class _Body extends ConsumerWidget {
       cancelLabel: 'Cancel',
       destructive: true,
     );
-    if (ok) {
+    if (ok && mounted) {
       await ref.read(authProvider.notifier).signOut();
     }
   }
@@ -286,90 +337,13 @@ class _Body extends ConsumerWidget {
   }
 }
 
-// ─────────────────────────────────────────────────────────────────────────
-// 2 — identity hero card
-// ─────────────────────────────────────────────────────────────────────────
-
-class _HeroCard extends StatelessWidget {
-  const _HeroCard({
-    required this.name,
-    required this.handle,
-    required this.role,
-    required this.bio,
-    required this.avatarUrl,
-    required this.isVerified,
-  });
-
-  final String name;
-  final String handle;
-  final String role;
-  final String bio;
-  final String? avatarUrl;
-  final bool isVerified;
-
-  @override
-  Widget build(BuildContext context) {
-    return GlassCard(
-      borderRadius: AppRadius.allXl,
-      padding: const EdgeInsets.all(AppSpacing.xl),
-      child: Column(
-        children: [
-          Row(children: [
-            _Avatar(imageUrl: avatarUrl, name: name),
-            AppSpacing.gapLg,
-            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Row(children: [
-                Flexible(child: Text(name, maxLines: 2, overflow: TextOverflow.ellipsis,
-                  style: AppTextStyles.title2.copyWith(
-                    fontWeight: FontWeight.w800, letterSpacing: -0.5,
-                    color: AppColors.textPrimary,
-                  ),
-                )),
-                if (isVerified) ...[
-                  AppSpacing.gapXs,
-                  const Icon(AppIcons.verify, size: 18, color: AppColors.verified),
-                ],
-              ]),
-              if (handle.isNotEmpty)
-                Text('@$handle', maxLines: 1, overflow: TextOverflow.ellipsis,
-                  style: AppTextStyles.subheadline.copyWith(color: AppColors.textSecondary)),
-              AppSpacing.gapSm,
-              Text(_formatRole(role).toUpperCase(), style: AppTextStyles.caption1.copyWith(
-                letterSpacing: 1.1, fontWeight: FontWeight.w700, color: AppColors.primary,
-              )),
-            ])),
-          ]),
-          if (bio.isNotEmpty) ...[
-            AppSpacing.gapLg,
-            Text(
-              bio,
-              textAlign: TextAlign.start,
-              style: AppTextStyles.body.copyWith(
-                color: AppColors.textSecondary,
-                height: 1.45,
-              ),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-
-  String _formatRole(String r) {
-    if (r.isEmpty) return 'Creator';
-    return r[0].toUpperCase() + r.substring(1).toLowerCase();
-  }
-}
-
-/// Avatar with a brand-gradient ring. No story ring semantics — the ring is
-/// purely to lift the avatar off the glass pane behind it.
 class _Avatar extends StatelessWidget {
   const _Avatar({required this.imageUrl, required this.name});
 
   final String? imageUrl;
   final String name;
 
-  static const double _size = 68;
+  static const double _size = 76;
 
   @override
   Widget build(BuildContext context) {
@@ -413,7 +387,7 @@ class _InitialFallback extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final letter = name.trim().isEmpty ? '?' : name.trim()[0].toUpperCase();
+    final letter = name.trim().isEmpty ? '?' : name.trim().characters.first.toUpperCase();
     return DecoratedBox(
       decoration: const BoxDecoration(gradient: AppColors.primaryGradient),
       child: Center(
@@ -430,141 +404,6 @@ class _InitialFallback extends StatelessWidget {
   }
 }
 
-// ─────────────────────────────────────────────────────────────────────────
-// 3 — stat pills
-// ─────────────────────────────────────────────────────────────────────────
-
-class _StatPills extends ConsumerWidget {
-  const _StatPills();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final followers = ref.watch(currentUserFollowersCountProvider);
-    final following = ref.watch(currentUserFollowingCountProvider);
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
-      child: Row(
-        children: [
-          Expanded(
-            child: GlassStatPill(
-              icon: AppIcons.people,
-              value: _fmt(followers),
-              label: 'Followers',
-            ),
-          ),
-          AppSpacing.gapMd,
-          Expanded(
-            child: GlassStatPill(
-              icon: AppIcons.user_add,
-              value: _fmt(following),
-              label: 'Following',
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  String _fmt(AsyncValue<int> v) => v.when(
-        data: (c) {
-          if (c >= 1000000) return '${(c / 1000000).toStringAsFixed(1)}M';
-          if (c >= 1000) return '${(c / 1000).toStringAsFixed(1)}K';
-          return c.toString();
-        },
-        loading: () => '—',
-        error: (_, __) => '0',
-      );
-}
-
-// ─────────────────────────────────────────────────────────────────────────
-// 7 — segmented control + campaign grid
-// ─────────────────────────────────────────────────────────────────────────
-
-class _CampaignTabs extends ConsumerStatefulWidget {
-  const _CampaignTabs();
-
-  @override
-  ConsumerState<_CampaignTabs> createState() => _CampaignTabsState();
-}
-
-class _CampaignTabsState extends ConsumerState<_CampaignTabs> {
-  int _tab = 0; // 0 = my campaigns, 1 = saved
-
-  @override
-  Widget build(BuildContext context) {
-    final async = _tab == 0
-        ? ref.watch(myCampaignsListProvider)
-        : ref.watch(savedCampaignsListProvider);
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        // Labelled segmented control, replacing the two icon-only underline
-        // tabs that gave no indication of what they switched between.
-        GlassTabBar(
-          labels: const ['My campaigns', 'Saved'],
-          selectedIndex: _tab,
-          onSelected: (i) => setState(() => _tab = i),
-          margin: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
-        ),
-        AppSpacing.gapSm,
-        async.when(
-          loading: () => const Padding(
-            padding: EdgeInsets.symmetric(vertical: AppSpacing.xxl),
-            child: GlassLoader(),
-          ),
-          error: (_, __) => GlassErrorState(
-            compact: true,
-            title: _tab == 1
-                ? 'Could not load saved campaigns'
-                : 'Could not load campaigns',
-            onRetry: () => ref.invalidate(
-              _tab == 0 ? myCampaignsListProvider : savedCampaignsListProvider,
-            ),
-          ),
-          data: (items) {
-            if (items.isEmpty) {
-              return GlassEmptyState(
-                compact: true,
-                icon: _tab == 1 ? AppIcons.bookmark : AppIcons.volume_high,
-                title: _tab == 1
-                    ? 'No saved campaigns yet'
-                    : 'No campaigns yet',
-                message: _tab == 1
-                    ? 'Campaigns you bookmark will appear here.'
-                    : 'Campaigns you post will appear here.',
-              );
-            }
-            return Padding(
-              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
-              child: GridView.builder(
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                padding: EdgeInsets.zero,
-                gridDelegate:
-                    const SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: 2,
-                  // Real gutters: the old grid used 2px seams, which only
-                  // works for edge-to-edge photos, not glass tiles.
-                  mainAxisSpacing: AppSpacing.md,
-                  crossAxisSpacing: AppSpacing.md,
-                  childAspectRatio: 0.84,
-                ),
-                itemCount: items.length,
-                itemBuilder: (context, i) => RepaintBoundary(
-                  child: _CampaignTile(campaign: items[i]),
-                ),
-              ),
-            );
-          },
-        ),
-      ],
-    );
-  }
-}
-
-/// Campaign thumbnail as a glass tile with its title on a readable scrim.
 class _CampaignTile extends StatelessWidget {
   const _CampaignTile({required this.campaign});
 
@@ -580,8 +419,7 @@ class _CampaignTile extends StatelessWidget {
         .toString();
     final title = (campaign['title'] ?? 'Campaign').toString();
 
-    return GlassCard.bare(
-      borderRadius: AppRadius.allSm,
+    return InkWell(
       onTap: id.isEmpty ? null : () => context.push('/campaigns/$id'),
       child: Stack(
         fit: StackFit.expand,
@@ -630,72 +468,6 @@ class _CampaignTile extends StatelessWidget {
           ),
         ],
       ),
-    );
-  }
-}
-
-// ─────────────────────────────────────────────────────────────────────────
-// Loading skeleton
-// ─────────────────────────────────────────────────────────────────────────
-
-class _ProfileSkeleton extends StatelessWidget {
-  const _ProfileSkeleton();
-
-  @override
-  Widget build(BuildContext context) {
-    return CustomScrollView(
-      slivers: [
-        const GlassLargeTitleHeader(
-          title: 'Profile',
-          automaticallyImplyLeading: false,
-        ),
-        SliverToBoxAdapter(
-          child: Padding(
-            padding: const EdgeInsets.all(AppSpacing.lg),
-            child: Column(
-              children: [
-                GlassCard(
-                  borderRadius: AppRadius.allXl,
-                  padding: const EdgeInsets.all(AppSpacing.xl),
-                  child: Column(
-                    children: const [
-                      GlassSkeleton(
-                        width: 98,
-                        height: 98,
-                        borderRadius: AppRadius.pillAll,
-                      ),
-                      SizedBox(height: AppSpacing.lg),
-                      GlassSkeleton(width: 160, height: 20),
-                      SizedBox(height: AppSpacing.sm),
-                      GlassSkeleton(width: 110, height: 13),
-                      SizedBox(height: AppSpacing.lg),
-                      GlassSkeleton(height: 12),
-                      SizedBox(height: 6),
-                      GlassSkeleton(width: 220, height: 12),
-                    ],
-                  ),
-                ),
-                AppSpacing.gapLg,
-                Row(
-                  children: const [
-                    Expanded(child: GlassSkeleton(height: 72)),
-                    SizedBox(width: AppSpacing.md),
-                    Expanded(child: GlassSkeleton(height: 72)),
-                  ],
-                ),
-                AppSpacing.gapLg,
-                Row(
-                  children: const [
-                    Expanded(child: GlassSkeleton(height: 38)),
-                    SizedBox(width: AppSpacing.sm),
-                    Expanded(child: GlassSkeleton(height: 38)),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ),
-      ],
     );
   }
 }

@@ -90,14 +90,12 @@ class _CampaignSliver extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (campaigns.isEmpty) {
-      return SliverFillRemaining(
-        hasScrollBody: false,
-        child: GlassEmptyState(
+      return SliverToBoxAdapter(
+        child: CampaignEmptyState(
           icon: AppIcons.document,
           title: "You haven't applied yet",
           message: 'Campaigns you apply to will show up here.',
-          actionLabel: 'Browse campaigns',
-          onAction: () => context.go(AppRoutes.home),
+          onBrowse: () => context.go(AppRoutes.home),
         ),
       );
     }

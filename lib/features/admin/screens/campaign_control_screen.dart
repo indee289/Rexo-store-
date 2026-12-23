@@ -199,12 +199,14 @@ class _CampaignControlScreenState extends ConsumerState<CampaignControlScreen> {
                 campaigns.when(
                   data: (list) {
                     if (list.isEmpty) {
-                      return const SliverFillRemaining(
-                        hasScrollBody: false,
-                        child: GlassEmptyState(
-                          icon: AppIcons.briefcase,
-                          title: 'No campaigns found',
-                          message: 'Create one to get started.',
+                      return const SliverPadding(
+                        padding: EdgeInsets.only(bottom: 116),
+                        sliver: SliverToBoxAdapter(
+                          child: CampaignEmptyState(
+                            icon: AppIcons.briefcase,
+                            title: 'No campaigns found',
+                            message: 'Tap New campaign below to create your first campaign.',
+                          ),
                         ),
                       );
                     }
