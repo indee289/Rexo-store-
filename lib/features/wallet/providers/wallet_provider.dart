@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/utils/admin_notify.dart';
 import '../../../services/supabase_service.dart';
+import '../../auth/providers/auth_provider.dart' show currentUserProvider;
 
 /// Realtime stream provider for the user's wallet data.
 /// Subscribes to Supabase Realtime so admin actions (deposit approvals,
@@ -11,7 +12,7 @@ import '../../../services/supabase_service.dart';
 /// `payout_per_creator` from approved applications where the current
 /// user is the creator — the `wallets` table has no such column.
 final walletProvider = StreamProvider<Map<String, dynamic>?>((ref) {
-  final user = SupabaseService.currentUser;
+  final user = ref.watch(currentUserProvider);
   if (user == null) return Stream.value(null);
 
   return SupabaseService.client
@@ -51,7 +52,7 @@ final walletProvider = StreamProvider<Map<String, dynamic>?>((ref) {
 /// Deposits were removed from the app; only withdrawals are shown.
 final transactionsProvider =
     FutureProvider<List<Map<String, dynamic>>>((ref) async {
-  final user = SupabaseService.currentUser;
+  final user = ref.watch(currentUserProvider);
   if (user == null) return [];
 
   final withdrawals = await SupabaseService.client
@@ -91,6 +92,7 @@ class WalletActionsNotifier extends StateNotifier<AsyncValue<void>> {
     required String method,
     required Map<String, dynamic> payoutDetails,
   }) async {
+    if (state.isLoading || !amount.isFinite || amount <= 0) return false;
     state = const AsyncValue.loading();
 
     try {
@@ -109,18 +111,19 @@ class WalletActionsNotifier extends StateNotifier<AsyncValue<void>> {
         'created_at': DateTime.now().toIso8601String(),
       });
 
-      state = const AsyncValue.data(null);
-
-      await AdminNotify.admins(
-        title: 'New withdrawal request',
-        message: 'A user requested a withdrawal of ₹${amount.toStringAsFixed(2)} '
-            'via $method. Open Admin → Actions → Withdrawal Queue.',
-        type: 'withdrawal',
-      );
-
-      // Refresh transaction list (realtime handles wallet balance)
+      // A successful insert must not be retried if the alert fails.
       ref.invalidate(transactionsProvider);
-
+      try {
+        await AdminNotify.admins(
+          title: 'New withdrawal request',
+          message: 'A user requested a withdrawal of ₹${amount.toStringAsFixed(2)} '
+              'via $method. Open Admin → Actions → Withdrawal Queue.',
+          type: 'withdrawal',
+        );
+      } catch (_) {
+        // The request is already in the withdrawal queue.
+      }
+      state = const AsyncValue.data(null);
       return true;
     } catch (e, st) {
       state = AsyncValue.error(e, st);

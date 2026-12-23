@@ -64,9 +64,9 @@ class CampaignDetailScreen extends ConsumerWidget {
         data: (campaign) {
           if (campaign == null) return null;
           final status = _str(campaign, 'status').toLowerCase();
-          final isClosed = status == 'closed' || status == 'inactive';
-          final filled = _int(campaign, 'filled_slots') ?? 0;
-          final total = _int(campaign, 'slots');
+          final isClosed = status != 'active';
+          final filled = _int(campaign, 'filled_slots') ?? _int(campaign, 'filledSlots') ?? 0;
+          final total = _int(campaign, 'slots') ?? _int(campaign, 'total_slots') ?? _int(campaign, 'totalSlots');
           final isFull = total != null && total > 0 && filled >= total;
           return CampaignDetailBottomBar(
             campaignId: campaignId,
@@ -110,8 +110,8 @@ class _DetailBody extends StatelessWidget {
         campaign['budget'] ?? campaign['totalBudget'] ?? campaign['total_budget'];
     final perCreator =
         campaign['payout_per_creator'] ?? campaign['payoutPerCreator'];
-    final slots = _int(campaign, 'slots');
-    final filledSlots = _int(campaign, 'filled_slots') ?? 0;
+    final slots = _int(campaign, 'slots') ?? _int(campaign, 'total_slots') ?? _int(campaign, 'totalSlots');
+    final filledSlots = _int(campaign, 'filled_slots') ?? _int(campaign, 'filledSlots') ?? 0;
     final deadline = _str(campaign, 'deadline');
     final requirements = _str(campaign, 'requirements');
     final deliverables = _str(campaign, 'deliverables');
@@ -546,12 +546,12 @@ class CampaignDetailBottomBar extends ConsumerWidget {
           AppSpacing.lg,
           AppSpacing.md + MediaQuery.of(context).padding.bottom,
         ),
-        child: _buildButton(context, hasApplied),
+        child: _buildButton(context, hasApplied, ref),
       ),
     );
   }
 
-  Widget _buildButton(BuildContext context, AsyncValue<bool> hasApplied) {
+  Widget _buildButton(BuildContext context, AsyncValue<bool> hasApplied, WidgetRef ref) {
     if (isClosed) {
       return const _StatusBtn(label: 'Closed', color: AppColors.neutral);
     }
@@ -574,7 +574,10 @@ class CampaignDetailBottomBar extends ConsumerWidget {
         size: GlassButtonSize.large,
         onPressed: null,
       ),
-      error: (_, __) => _applyButton(context),
+      error: (_, __) => GlassButton(
+        label: 'Retry application check',
+        onPressed: () => ref.invalidate(hasAppliedProvider(campaignId)),
+      ),
     );
   }
 

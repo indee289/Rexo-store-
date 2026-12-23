@@ -13,12 +13,12 @@ import 'package:flutter/material.dart';
 abstract class AppRadius {
   AppRadius._();
 
-  static const double xs = 8; // badges, tiny tags, skeleton bars
-  static const double sm = 12; // icon bubbles, chips, small tiles
-  static const double md = 14; // inputs, list rows, compact buttons
-  static const double lg = 18; // cards, grouped sections
-  static const double xl = 24; // dialogs, large cards
-  static const double xxl = 28; // sheets, hero panels
+  static const double xs = 5; // badges, tiny tags, skeleton bars
+  static const double sm = 8; // icon bubbles, chips, small tiles
+  static const double md = 10; // inputs, list rows, compact buttons
+  static const double lg = 14; // cards, grouped sections
+  static const double xl = 18; // dialogs, large cards
+  static const double xxl = 22; // sheets, hero panels
   static const double pill = 999; // pills, avatars, nav dock
 
   static const BorderRadius allXs = BorderRadius.all(Radius.circular(xs));
@@ -54,17 +54,7 @@ abstract class AppElevation {
 
   /// Resting surface — cards, grouped sections, tiles.
   static List<BoxShadow> card(bool isDark) => const [
-        BoxShadow(
-          color: Color(0x0A000000), // 4% — contact
-          blurRadius: 2,
-          offset: Offset(0, 1),
-        ),
-        BoxShadow(
-          color: Color(0x0F000000), // 6% — ambient
-          blurRadius: 14,
-          offset: Offset(0, 4),
-          spreadRadius: -4,
-        ),
+        BoxShadow(color: Color(0x09171920), blurRadius: 6, offset: Offset(0, 2)),
       ];
 
   /// Floating surface — nav dock, FAB, sticky action bars.
@@ -95,7 +85,7 @@ abstract class AppElevation {
   /// Brand-tinted lift under a filled red button.
   static List<BoxShadow> brand(bool isDark) => const [
         BoxShadow(
-          color: Color(0x338B1A1A), // brand red @ 20%
+          color: Color(0x22A4203B), // brand red @ 20%
           blurRadius: 16,
           offset: Offset(0, 6),
           spreadRadius: -6,

@@ -49,8 +49,8 @@ class JobDetailScreen extends ConsumerWidget {
     final hasApplied = ref.watch(hasAppliedToJobProvider(jobId));
     final slotData = ref.watch(jobSlotCountProvider(jobId));
 
-    final slotFilled = (slotData.value?['filled'] as int?) ?? 0;
-    final hasAppliedVal = hasApplied.value ?? false;
+    final slotFilled = (slotData.valueOrNull?['filled'] as int?) ?? 0;
+    final hasAppliedVal = hasApplied.valueOrNull ?? false;
 
     return GlassScaffold(
       padBodyForAppBar: false,
@@ -77,7 +77,19 @@ class JobDetailScreen extends ConsumerWidget {
           if (job == null) return null;
           final maxSlots = job['max_slots'] as int?;
           final isFull = maxSlots != null && slotFilled >= maxSlots;
-          final isClosed = (job['status'] as String? ?? '') == 'closed';
+          final isClosed = job['status'] != 'active';
+          if (hasApplied.hasError || (maxSlots != null && slotData.hasError)) {
+            return SafeArea(child: TextButton(
+              onPressed: () {
+                ref.invalidate(hasAppliedToJobProvider(jobId));
+                ref.invalidate(jobSlotCountProvider(jobId));
+              },
+              child: const Text('Retry application check'),
+            ));
+          }
+          if (hasApplied.isLoading || (maxSlots != null && slotData.isLoading)) {
+            return const SafeArea(child: LinearProgressIndicator());
+          }
           return _ApplyBar(
             jobId: jobId,
             hasApplied: hasAppliedVal,
@@ -430,7 +442,7 @@ class _SaveButton extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final saved = ref.watch(savedJobsProvider);
-    final isSaved = saved.contains(jobId);
+    final isSaved = !saved.isLoading && (saved.valueOrNull?.contains(jobId) ?? false);
 
     return GlassIconButton(
       icon: isSaved ? AppIcons.bookmark : AppIcons.save_2,
@@ -438,16 +450,12 @@ class _SaveButton extends ConsumerWidget {
       color: isSaved ? AppColors.primary : null,
       size: 36,
       iconSize: 19,
-      onTap: () {
-        ref.read(savedJobsProvider.notifier).update((s) {
-          final next = Set<String>.from(s);
-          if (isSaved) {
-            next.remove(jobId);
-          } else {
-            next.add(jobId);
-          }
-          return next;
-        });
+      onTap: saved.isLoading ? null : () async {
+        final ok = await ref.read(savedJobsProvider.notifier).toggle(jobId);
+        if (!ok && context.mounted) {
+          showGlassSnackBar(context, message: 'Could not update saved jobs.',
+              tone: GlassToastTone.error);
+        }
       },
     );
   }

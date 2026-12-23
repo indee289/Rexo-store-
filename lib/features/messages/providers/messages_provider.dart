@@ -46,7 +46,7 @@ String _directRoomId(String a, String b) {
 /// chat_rooms rows change (new messages, room creation, etc.).
 final conversationsProvider =
     StreamProvider<List<Map<String, dynamic>>>((ref) {
-  final user = SupabaseService.currentUser;
+  final user = ref.watch(currentUserProvider);
   if (user == null) return Stream.value([]);
 
   final controller = StreamController<List<Map<String, dynamic>>>();
@@ -187,7 +187,7 @@ final userSearchProvider =
   final q = query.trim();
   if (q.isEmpty) return [];
 
-  final currentUser = SupabaseService.currentUser;
+  final currentUser = ref.watch(currentUserProvider);
 
   var request = SupabaseService.client
       .from('users')
@@ -289,7 +289,7 @@ final chatMessagesProvider =
 final chatMessagesStreamProvider =
     StreamProvider.autoDispose.family<List<Map<String, dynamic>>, String>(
         (ref, otherUserId) {
-  final user = SupabaseService.currentUser;
+  final user = ref.watch(currentUserProvider);
   if (user == null) {
     return Stream.value([]);
   }

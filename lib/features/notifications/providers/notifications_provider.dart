@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../services/supabase_service.dart';
+import '../../auth/providers/auth_provider.dart' show currentUserProvider;
 
 /// Provider for user notifications list.
 ///
@@ -13,26 +14,22 @@ import '../../../services/supabase_service.dart';
 ///   title, message, type, read (bool), link, createdAt
 final notificationsProvider =
     FutureProvider<List<Map<String, dynamic>>>((ref) async {
-  final user = SupabaseService.currentUser;
+  final user = ref.watch(currentUserProvider);
   if (user == null) return <Map<String, dynamic>>[];
 
-  try {
-    final response = await SupabaseService.client
-        .from('notifications')
-        .select()
-        .eq('userId', user.id)
-        .order('createdAt', ascending: false)
-        .limit(100);
-    return List<Map<String, dynamic>>.from(response);
-  } catch (_) {
-    return <Map<String, dynamic>>[];
-  }
+  final response = await SupabaseService.client
+      .from('notifications')
+      .select()
+      .eq('userId', user.id)
+      .order('createdAt', ascending: false)
+      .limit(100);
+  return List<Map<String, dynamic>>.from(response);
 });
 
 /// Unread count — derived from notifications list.
 final unreadNotificationsCountProvider = Provider<int>((ref) {
-  final notifications = ref.watch(notificationsProvider).value ?? const [];
-  return notifications.where((n) => n['read'] == false).length;
+  final notifications = ref.watch(notificationsProvider).valueOrNull ?? const [];
+  return notifications.where((n) => n['read'] != true).length;
 });
 
 /// Notification actions notifier
@@ -41,10 +38,12 @@ class NotificationActionsNotifier extends StateNotifier<AsyncValue<void>> {
   NotificationActionsNotifier(this.ref) : super(const AsyncValue.data(null));
 
   Future<void> markAsRead(String id) async {
+    final user = SupabaseService.currentUser;
+    if (user == null) return;
     try {
       await SupabaseService.client
           .from('notifications')
-          .update({'read': true}).eq('id', id);
+          .update({'read': true}).eq('id', id).eq('userId', user.id);
       ref.invalidate(notificationsProvider);
     } catch (e, st) {
       state = AsyncValue.error(e, st);

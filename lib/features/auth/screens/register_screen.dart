@@ -5,20 +5,11 @@ import 'package:rexo_marketplace/core/icons/app_icons.dart';
 
 import '../../../core/router/app_router.dart';
 import '../../../core/theme/app_colors.dart';
-import '../../../core/theme/app_radius.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../../../core/widgets/glass/glass.dart';
 import '../providers/auth_provider.dart';
 
-/// Register screen — liquid glass.
-///
-/// Mirrors the login plate so the two auth screens feel like one surface.
-/// The Creator / Brand picker is now a glass segmented control instead of two
-/// separate filled chips, which makes it read as a single either/or choice.
-///
-/// Sign-up payload, validation rules, the username fallback and routes are
-/// unchanged.
 class RegisterScreen extends ConsumerStatefulWidget {
   const RegisterScreen({super.key});
 
@@ -46,7 +37,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
   }
 
   Future<void> _handleSignUp() async {
-    if (!_formKey.currentState!.validate()) return;
+    if (ref.read(authProvider).isLoading || !_formKey.currentState!.validate()) return;
 
     await ref.read(authProvider.notifier).signUp(
           email: _emailController.text.trim(),
@@ -73,7 +64,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
         message: 'Account created!',
         tone: GlassToastTone.success,
       );
-      context.go(AppRoutes.home);
+      // GoRouter restores the requested destination after authentication.
     }
   }
 
@@ -90,46 +81,39 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
               horizontal: AppSpacing.xl,
               vertical: AppSpacing.xl,
             ),
-            child: GlassSurface(
-              level: GlassLevel.modal,
-              borderRadius: AppRadius.allXxl,
-              padding: const EdgeInsets.fromLTRB(
-                AppSpacing.xl,
-                AppSpacing.xxl,
-                AppSpacing.xl,
-                AppSpacing.xl,
-              ),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 440),
               child: Form(
                 key: _formKey,
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Image.asset(
-                      'assets/logo.png',
-                      cacheWidth: 192,
-                      width: 64,
-                      height: 64,
-                      errorBuilder: (_, __, ___) => Text(
-                        'Campster',
-                        style: AppTextStyles.largeTitle.copyWith(
-                          color: AppColors.primary,
-                          fontWeight: FontWeight.w800,
-                          fontSize: 34,
-                        ),
+                    Row(children: [
+                      Image.asset('assets/logo.png', width: 38, height: 38,
+                        cacheWidth: 128,
+                        errorBuilder: (_, __, ___) => const Icon(Icons.donut_large,
+                            size: 32, color: AppColors.primary)),
+                      AppSpacing.gapSm,
+                      Text('Campster', style: AppTextStyles.title3.copyWith(
+                        fontWeight: FontWeight.w800, color: AppColors.textPrimary,
+                        letterSpacing: -0.6,
+                      )),
+                    ]),
+                    const SizedBox(height: 36),
+                    Align(alignment: Alignment.centerLeft, child: Text(
+                      'Join Campster',
+                      style: AppTextStyles.largeTitle.copyWith(
+                        fontSize: 32, color: AppColors.textPrimary,
+                        letterSpacing: -1, fontWeight: FontWeight.w800,
                       ),
-                    ),
-                    AppSpacing.gapMd,
-                    Text(
-                      'Create your account',
-                      style: AppTextStyles.title2
-                          .copyWith(color: AppColors.textPrimary),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      'Sign up to get started',
-                      style: AppTextStyles.footnote
-                          .copyWith(color: AppColors.textSecondary),
-                    ),
+                    )),
+                    AppSpacing.gapSm,
+                    Align(alignment: Alignment.centerLeft, child: Text(
+                      'Create your profile to get started.',
+                      style: AppTextStyles.subheadline.copyWith(
+                        color: AppColors.textSecondary, height: 1.4,
+                      ),
+                    )),
                     AppSpacing.gapXl,
 
                     GlassTextField(
@@ -234,4 +218,3 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
     );
   }
 }
-

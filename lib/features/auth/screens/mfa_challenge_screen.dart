@@ -74,7 +74,7 @@ class _MfaChallengeScreenState extends ConsumerState<MfaChallengeScreen> {
         // straight through so they are never stuck here.
         if (!mounted) return;
         ref.read(authProvider.notifier).completeMfa();
-        if (mounted) context.go(AppRoutes.home);
+        // Let GoRouter resume the pending destination.
         return;
       }
 
@@ -127,7 +127,7 @@ class _MfaChallengeScreenState extends ConsumerState<MfaChallengeScreen> {
       // Session is now elevated to AAL2 — mark the account authenticated and
       // proceed to home.
       ref.read(authProvider.notifier).completeMfa();
-      if (mounted) context.go(AppRoutes.home);
+      // Let GoRouter resume the pending destination.
     } catch (e) {
       if (!mounted) return;
       setState(() {

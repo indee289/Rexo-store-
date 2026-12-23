@@ -164,7 +164,7 @@ final routerProvider = Provider<GoRouter>((ref) {
   return GoRouter(
     navigatorKey: rootNavigatorKey,
     initialLocation: AppRoutes.splash,
-    debugLogDiagnostics: true,
+    debugLogDiagnostics: false,
     refreshListenable: refresh,
     redirect: (context, state) {
       final authState = ref.read(authProvider);
@@ -182,8 +182,11 @@ final routerProvider = Provider<GoRouter>((ref) {
       // Allow splash screen to handle its own navigation
       if (isOnSplash) return null;
 
-      // Don't redirect while loading/initializing
-      if (isLoading) return null;
+      if (isLoading) {
+        if (isOnAuthRoute || isOnMfaChallenge) return null;
+        if (!_isTrivialLocation(location)) _pendingDeepLink = location;
+        return AppRoutes.splash;
+      }
 
       // Password step done but a verified second factor is still pending:
       // force the MFA challenge and never let this user reach a protected

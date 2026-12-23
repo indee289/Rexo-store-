@@ -473,7 +473,7 @@ class _ApplyScreenState extends ConsumerState<ApplyScreen> {
   }
 
   Future<void> _submitApplication() async {
-    if (!_formKey.currentState!.validate()) return;
+    if (_isSubmitting || !_formKey.currentState!.validate()) return;
 
     setState(() => _isSubmitting = true);
 

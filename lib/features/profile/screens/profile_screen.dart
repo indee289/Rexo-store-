@@ -110,8 +110,7 @@ class _Body extends ConsumerWidget {
       physics: const BouncingScrollPhysics(),
       slivers: [
         GlassLargeTitleHeader(
-          title: name,
-          subtitle: handle.isEmpty ? null : '@$handle',
+          title: 'Profile',
           automaticallyImplyLeading: false,
           actions: [
             GlassIconButton(
@@ -315,49 +314,36 @@ class _HeroCard extends StatelessWidget {
       padding: const EdgeInsets.all(AppSpacing.xl),
       child: Column(
         children: [
-          _Avatar(imageUrl: avatarUrl, name: name),
-          AppSpacing.gapLg,
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Flexible(
-                child: Text(
-                  name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.center,
-                  style: AppTextStyles.title1.copyWith(
+          Row(children: [
+            _Avatar(imageUrl: avatarUrl, name: name),
+            AppSpacing.gapLg,
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                Flexible(child: Text(name, maxLines: 2, overflow: TextOverflow.ellipsis,
+                  style: AppTextStyles.title2.copyWith(
+                    fontWeight: FontWeight.w800, letterSpacing: -0.5,
                     color: AppColors.textPrimary,
-                    fontWeight: FontWeight.w800,
                   ),
-                ),
-              ),
-              if (isVerified) ...[
-                const SizedBox(width: 6),
-                const Icon(
-                  AppIcons.verify,
-                  size: 20,
-                  color: AppColors.verified,
-                ),
-              ],
-            ],
-          ),
-          if (handle.isNotEmpty) ...[
-            const SizedBox(height: 2),
-            Text(
-              '@$handle',
-              style: AppTextStyles.subheadline
-                  .copyWith(color: AppColors.textSecondary),
-            ),
-          ],
-          AppSpacing.gapSm,
-          GlassChip.status(label: _formatRole(role), color: AppColors.primary),
+                )),
+                if (isVerified) ...[
+                  AppSpacing.gapXs,
+                  const Icon(AppIcons.verify, size: 18, color: AppColors.verified),
+                ],
+              ]),
+              if (handle.isNotEmpty)
+                Text('@$handle', maxLines: 1, overflow: TextOverflow.ellipsis,
+                  style: AppTextStyles.subheadline.copyWith(color: AppColors.textSecondary)),
+              AppSpacing.gapSm,
+              Text(_formatRole(role).toUpperCase(), style: AppTextStyles.caption1.copyWith(
+                letterSpacing: 1.1, fontWeight: FontWeight.w700, color: AppColors.primary,
+              )),
+            ])),
+          ]),
           if (bio.isNotEmpty) ...[
             AppSpacing.gapLg,
             Text(
               bio,
-              textAlign: TextAlign.center,
+              textAlign: TextAlign.start,
               style: AppTextStyles.body.copyWith(
                 color: AppColors.textSecondary,
                 height: 1.45,
@@ -383,7 +369,7 @@ class _Avatar extends StatelessWidget {
   final String? imageUrl;
   final String name;
 
-  static const double _size = 92;
+  static const double _size = 68;
 
   @override
   Widget build(BuildContext context) {

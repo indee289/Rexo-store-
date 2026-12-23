@@ -169,17 +169,14 @@ final currentUserCampaignsCountProvider = FutureProvider<int>((ref) async {
 /// campaign rows for the ids held in [savedCampaignsProvider].
 final savedCampaignsListProvider =
     FutureProvider<List<Map<String, dynamic>>>((ref) async {
-  final saved = ref.watch(savedCampaignsProvider).valueOrNull ?? <String>{};
+  final saved = await ref.watch(savedCampaignsProvider.future);
   if (saved.isEmpty) return [];
-  try {
-    final r = await SupabaseService.client
-        .from('campaigns')
-        .select()
-        .inFilter('id', saved.toList());
-    return List<Map<String, dynamic>>.from(r);
-  } catch (_) {
-    return [];
-  }
+  final rows = await SupabaseService.client
+      .from('campaigns')
+      .select()
+      .inFilter('id', saved.toList());
+  final byId = {for (final row in rows) row['id'].toString(): row};
+  return [for (final id in saved.toList().reversed) if (byId[id] != null) byId[id]!];
 });
 
 /// Followers count — reads from users.followersCount (live column).

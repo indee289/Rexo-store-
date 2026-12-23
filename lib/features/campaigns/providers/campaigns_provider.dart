@@ -1,6 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/utils/application_listings.dart';
 import '../../../services/supabase_service.dart';
+import '../../auth/providers/auth_provider.dart' show currentUserProvider;
 
 /// Filter provider for campaign category
 final campaignFilterProvider = StateProvider<String>((ref) => 'All');
@@ -47,7 +49,7 @@ final campaignDetailProvider =
       .maybeSingle();
 
   // Not a real campaign if it's a job row.
-  if (response != null && response['payout_model'] == 'job') return null;
+  if (response != null && (response['payout_model'] ?? response['payoutModel']) == 'job') return null;
   if (response == null) return null;
 
   // Manually fetch brand info since FK join fails with camelCase columns.
@@ -66,8 +68,8 @@ final campaignDetailProvider =
 });
 
 /// Provider for current user's applications
-final myApplicationsProvider = FutureProvider<List<Map<String, dynamic>>>((ref) async {
-  final user = SupabaseService.currentUser;
+final myApplicationsProvider = FutureProvider.autoDispose<List<Map<String, dynamic>>>((ref) async {
+  final user = ref.watch(currentUserProvider);
   if (user == null) return [];
 
   // Fetch applications with campaignId, then enrich with campaign data separately
@@ -79,77 +81,27 @@ final myApplicationsProvider = FutureProvider<List<Map<String, dynamic>>>((ref) 
       .order('createdAt', ascending: false); // live: createdAt
 
   final rows = List<Map<String, dynamic>>.from(response);
+  final listings = await applicationListings(rows);
   final result = <Map<String, dynamic>>[];
-
   for (final row in rows) {
-    final campaignId = row['campaignId'] as String?;
-    if (campaignId == null) continue;
-
-    try {
-      final campaign = await SupabaseService.client
-          .from('campaigns')
-          .select()
-          .eq('id', campaignId)
-          .maybeSingle();
-      if (campaign == null) continue;
-      if (campaign['payout_model'] == 'job' || campaign['payoutModel'] == 'job') continue;
-      result.add({...row, 'campaigns': campaign});
-    } catch (_) {}
+    final campaign = listings[row['campaignId']?.toString()];
+    if (campaign == null || (campaign['payout_model'] ?? campaign['payoutModel']) == 'job') {
+      continue;
+    }
+    result.add({...row, 'campaigns': campaign});
   }
   return result;
 });
 
-/// Provider for the current user's applied campaigns (drives the Campaigns tab).
-///
-/// Returns the campaigns the current user has applied to, newest application
-/// first. Each entry is the full campaign row (including `cover_image_url` and
-/// the joined `users` brand row via `users!brand_id`) augmented with two
-/// application fields:
-///
-/// - `application_status`: the application's `status` (pending/approved/rejected)
-/// - `applied_at`: the application's `created_at` timestamp
-///
-/// Returns an empty list when signed out. Rows whose joined campaign is null
-/// (e.g. the campaign was deleted) are skipped so the UI never renders a card
-/// without a campaign.
+/// Both views use the same application snapshot, in newest-first order.
 final appliedCampaignsProvider =
     FutureProvider.autoDispose<List<Map<String, dynamic>>>((ref) async {
-  final user = SupabaseService.currentUser;
-  if (user == null) return [];
-
-  // Fetch applications then enrich with campaign data separately
-  // (PostgREST can't auto-join via camelCase FK campaignId)
-  final response = await SupabaseService.client
-      .from('applications')
-      .select()
-      .eq('creatorId', user.id)
-      .order('createdAt', ascending: false); // live: createdAt
-
-  final rows = List<Map<String, dynamic>>.from(response);
-  final result = <Map<String, dynamic>>[];
-
-  for (final row in rows) {
-    final campaignId = row['campaignId'] as String?;
-    if (campaignId == null) continue;
-
-    try {
-      final campaign = await SupabaseService.client
-          .from('campaigns')
-          .select() // SELECT * — avoid FK join
-          .eq('id', campaignId)
-          .maybeSingle();
-      if (campaign == null) continue;
-      if (campaign['payout_model'] == 'job' || campaign['payoutModel'] == 'job') continue;
-
-      result.add({
-        ...campaign,
-        'application_status': row['status'],
-        'applied_at': row['createdAt'] ?? row['created_at'],
-      });
-    } catch (_) {}
-  }
-
-  return result;
+  final applications = await ref.watch(myApplicationsProvider.future);
+  return applications.map((row) => <String, dynamic>{
+    ...(row['campaigns'] as Map<String, dynamic>),
+    'application_status': row['status'],
+    'applied_at': row['createdAt'] ?? row['created_at'],
+  }).toList();
 });
 
 /// Campaign actions notifier for applying to campaigns
@@ -177,6 +129,7 @@ class CampaignActionsNotifier extends StateNotifier<AsyncValue<void>> {
     String? instagramUrl,
     int? followersCount,
   }) async {
+    if (this.state.isLoading) return false;
     this.state = const AsyncValue.loading();
 
     try {
@@ -273,26 +226,23 @@ final campaignApplicantsProvider =
 /// Returns null when signed out or the profile row is missing.
 final applyPrefillProfileProvider =
     FutureProvider<Map<String, dynamic>?>((ref) async {
-  final user = SupabaseService.currentUser;
+  final user = ref.watch(currentUserProvider);
   if (user == null) return null;
   return SupabaseService.getUserProfile(user.id);
 });
 
 /// Check if user has already applied to a specific campaign
 final hasAppliedProvider = FutureProvider.family<bool, String>((ref, campaignId) async {
-  try {
-    final user = SupabaseService.currentUser;
-    if (user == null) return false;
+  final user = ref.watch(currentUserProvider);
+  if (user == null) return false;
 
-    final response = await SupabaseService.client
-        .from('applications')
-        .select('id')
-        .eq('campaignId', campaignId)
-        .eq('creatorId', user.id)
-        .maybeSingle();
+  final response = await SupabaseService.client
+      .from('applications')
+      .select('id')
+      .eq('campaignId', campaignId)
+      .eq('creatorId', user.id)
+      .limit(1)
+      .maybeSingle();
 
-    return response != null;
-  } catch (_) {
-    return false;
-  }
+  return response != null;
 });

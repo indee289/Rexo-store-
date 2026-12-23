@@ -67,13 +67,8 @@ class AuthNotifier extends StateNotifier<AuthState> {
     // Check current auth state
     final currentUser = SupabaseService.currentUser;
     if (currentUser != null) {
-      state = AuthState(
-        status: AuthStatus.authenticated,
-        user: currentUser,
-      );
-      // Session restored on startup: register this device's FCM token so the
-      // user_devices row exists even without a fresh sign-in this launch.
-      _registerDeviceForPush();
+      state = const AuthState(status: AuthStatus.loading);
+      _restoreSession(currentUser);
     } else {
       state = const AuthState(status: AuthStatus.unauthenticated);
     }
@@ -90,7 +85,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
           // (completeMfa) owns the transition to authenticated once the TOTP
           // code is verified — otherwise this event would clobber
           // mfaRequired and silently bypass 2FA.
-          if (state.status == AuthStatus.mfaRequired) break;
+          if (state.status == AuthStatus.mfaRequired || state.isLoading) break;
           state = AuthState(
             status: AuthStatus.authenticated,
             user: session?.user,
@@ -106,7 +101,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
           // Preserve a pending MFA challenge across background token refreshes
           // (a refresh keeps the same assurance level, so it must not elevate
           // the user to authenticated before the factor is verified).
-          if (state.status == AuthStatus.mfaRequired) break;
+          if (state.status == AuthStatus.mfaRequired || state.isLoading) break;
           state = AuthState(
             status: AuthStatus.authenticated,
             user: session?.user,
@@ -116,6 +111,16 @@ class AuthNotifier extends StateNotifier<AuthState> {
           break;
       }
     });
+  }
+
+  Future<void> _restoreSession(supabase.User user) async {
+    final challenge = await _mfaChallengeRequired();
+    if (!mounted || !state.isLoading || SupabaseService.currentUser?.id != user.id) return;
+    state = AuthState(
+      status: challenge ? AuthStatus.mfaRequired : AuthStatus.authenticated,
+      user: user,
+    );
+    if (!challenge) _registerDeviceForPush();
   }
 
   /// Sign in with email and password
@@ -148,6 +153,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
           status: AuthStatus.authenticated,
           user: response.user,
         );
+        _registerDeviceForPush();
         // Record device fingerprint after successful login
         _recordDeviceFingerprint();
       } else {
@@ -172,8 +178,8 @@ class AuthNotifier extends StateNotifier<AuthState> {
   /// Whether the current session needs to step up to AAL2 (i.e. a verified
   /// TOTP factor exists but hasn't been satisfied this session).
   ///
-  /// Fails OPEN: if the assurance-level lookup throws for any reason we return
-  /// false so a transient error can never lock a legitimate user out.
+  /// If assurance is unknown, the challenge screen checks verified factors
+  /// and offers retry instead of opening protected screens.
   Future<bool> _mfaChallengeRequired() async {
     try {
       final aal = await SupabaseService.client.auth.mfa
@@ -181,8 +187,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
       return aal.currentLevel == supabase.AuthenticatorAssuranceLevels.aal1 &&
           aal.nextLevel == supabase.AuthenticatorAssuranceLevels.aal2;
     } catch (_) {
-      // Never lock the user out on an AAL lookup failure.
-      return false;
+      return true;
     }
   }
 
@@ -279,10 +284,18 @@ class AuthNotifier extends StateNotifier<AuthState> {
           handle: normalizedHandle,
         );
 
+        if (response.session == null) {
+          state = const AuthState(
+            status: AuthStatus.unauthenticated,
+            errorMessage: 'Check your email to confirm your account before signing in.',
+          );
+          return;
+        }
         state = AuthState(
           status: AuthStatus.authenticated,
           user: response.user,
         );
+        _registerDeviceForPush();
       } else {
         state = const AuthState(
           status: AuthStatus.error,

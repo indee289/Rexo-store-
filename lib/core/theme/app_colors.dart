@@ -23,24 +23,24 @@ class AppColors {
 
   // ── Brand ────────────────────────────────────────────────────────────────
   /// Primary brand red (logo / website).
-  static const Color primary = Color(0xFF8B1A1A);
+  static const Color primary = Color(0xFFA4203B);
 
   /// Gradient + highlight red.
-  static const Color primaryLight = Color(0xFFA52020);
+  static const Color primaryLight = Color(0xFFBB2943);
 
   /// Pressed / deep states.
-  static const Color primaryDark = Color(0xFF6B1212);
-  static const Color primaryDeep = Color(0xFF4A0C0C);
+  static const Color primaryDark = Color(0xFF82182E);
+  static const Color primaryDeep = Color(0xFF441120);
 
   /// Very light red wash — selected rows, subtle fills, tinted icon bubbles.
-  static const Color primaryBg = Color(0xFFFBF0F0);
+  static const Color primaryBg = Color(0xFFFCEEF1);
 
   /// Brand red at low alpha, for tints that must stay light.
-  static const Color primaryGlass = Color(0x148B1A1A); // 8%
-  static const Color primaryRim = Color(0x3D8B1A1A); // 24%
+  static const Color primaryGlass = Color(0x14A4203B); // 8%
+  static const Color primaryRim = Color(0x3DA4203B); // 24%
 
   // ── Secondary (compatibility) ────────────────────────────────────────────
-  static const Color secondary = Color(0xFF1A1714);
+  static const Color secondary = Color(0xFF171920);
 
   // ── Accents ──────────────────────────────────────────────────────────────
   static const Color accent = primary;
@@ -57,7 +57,7 @@ class AppColors {
   static const Color accentBrown = Color(0xFF7A4A1F);
   static const Color accentCyan = Color(0xFF1B8495);
   static const Color accentRed = primaryLight;
-  static const Color neutral = Color(0xFF6B6460);
+  static const Color neutral = Color(0xFF565963);
 
   // ── Semantic ─────────────────────────────────────────────────────────────
   static const Color success = Color(0xFF178740);
@@ -67,11 +67,11 @@ class AppColors {
 
   // ── Canvas and surfaces (all opaque) ─────────────────────────────────────
   /// App canvas — warm off-white, so white cards read as lifted.
-  static const Color background = Color(0xFFF6F5F3);
+  static const Color background = Color(0xFFF7F7F5);
 
   /// Secondary canvas stop, used by the subtle top wash.
-  static const Color backgroundWarm = Color(0xFFFAF8F6);
-  static const Color backgroundCool = Color(0xFFF2F1EF);
+  static const Color backgroundWarm = Color(0xFFFCFCFA);
+  static const Color backgroundCool = Color(0xFFF5F5F3);
 
   /// Primary elevated surface — cards, sheets, bars.
   static const Color surface = Color(0xFFFFFFFF);
@@ -81,13 +81,13 @@ class AppColors {
   static const Color card = Color(0xFFFFFFFF);
 
   /// Recessed fill — inputs, chips, progress tracks, skeletons.
-  static const Color surfaceAlt = Color(0xFFF1EFEC);
+  static const Color surfaceAlt = Color(0xFFEEEFEB);
 
   /// Hairline separator — 7% ink. Deliberately faint: on an off-white canvas a
   /// darker rule is the quickest way to make an interface look cheap.
-  static const Color border = Color(0x121A1714);
-  static const Color divider = Color(0x0D1A1714); // 5%
-  static const Color separator = Color(0x121A1714);
+  static const Color border = Color(0x21171920);
+  static const Color divider = Color(0x19171920); // 5%
+  static const Color separator = Color(0x21171920);
 
   /// Gray family (disabled states, compatibility).
   static const Color systemGray = Color(0xFF8A827D);
@@ -110,13 +110,13 @@ class AppColors {
 
   // ── Text (contrast-checked on white and on the canvas) ──────────────────
   /// Primary label — warm near-black. ~16:1 on white.
-  static const Color textPrimary = Color(0xFF1A1714);
+  static const Color textPrimary = Color(0xFF171920);
 
   /// Secondary label — meta, descriptions. ~6.1:1 on white.
-  static const Color textSecondary = Color(0xFF6B6460);
+  static const Color textSecondary = Color(0xFF565963);
 
   /// Tertiary label / placeholder. ~3.4:1 — large or decorative text only.
-  static const Color textHint = Color(0xFF9B938E);
+  static const Color textHint = Color(0xFF70727B);
 
   /// Label on top of a filled brand-red surface.
   static const Color textOnPrimary = Color(0xFFFFFFFF);

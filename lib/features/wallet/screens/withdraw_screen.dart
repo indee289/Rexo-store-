@@ -63,6 +63,7 @@ class _WithdrawScreenState extends ConsumerState<WithdrawScreen> {
   }
 
   Future<void> _submit() async {
+    if (_isSubmitting) return;
     if (!_formKey.currentState!.validate()) return;
     setState(() => _isSubmitting = true);
 
@@ -210,7 +211,7 @@ class _WithdrawScreenState extends ConsumerState<WithdrawScreen> {
                               return 'Please enter an amount';
                             }
                             final amount = double.tryParse(value.trim());
-                            if (amount == null || amount <= 0) {
+                            if (amount == null || !amount.isFinite || amount <= 0) {
                               return 'Please enter a valid amount';
                             }
                             if (amount > _availableBalance) {

@@ -36,7 +36,13 @@ class NotificationsScreen extends ConsumerWidget {
         color: AppColors.primary,
         backgroundColor: Colors.white,
         edgeOffset: MediaQuery.of(context).padding.top + kToolbarHeight,
-        onRefresh: () async => ref.invalidate(notificationsProvider),
+        onRefresh: () async {
+          try {
+            await ref.refresh(notificationsProvider.future);
+          } catch (_) {
+            // The error state below offers a retry.
+          }
+        },
         child: CustomScrollView(
           physics: const AlwaysScrollableScrollPhysics(
             parent: ClampingScrollPhysics(),
@@ -155,7 +161,7 @@ class NotificationsScreen extends ConsumerWidget {
   }
 }
 
-class _NotificationRow extends StatelessWidget {
+class _NotificationRow extends ConsumerWidget {
   const _NotificationRow({required this.notification});
 
   final Map<String, dynamic> notification;
@@ -195,7 +201,7 @@ class _NotificationRow extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final title = notification['title'] as String? ?? '';
     // Live column is 'message' (not 'body')
     final body = notification['message'] as String? ?? '';
@@ -209,6 +215,26 @@ class _NotificationRow extends StatelessWidget {
         createdAt != null ? DateFormat('hh:mm a').format(createdAt) : '';
 
     return GlassRow(
+      onTap: () {
+        final id = notification['id']?.toString();
+        if (!isRead && id != null && id.isNotEmpty) {
+          ref.read(notificationActionsProvider.notifier).markAsRead(id);
+        }
+        showDialog<void>(
+          context: context,
+          builder: (dialog) => AlertDialog(
+            scrollable: true,
+            title: Text(title),
+            content: SelectableText(body),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialog).pop(),
+                child: Text(MaterialLocalizations.of(dialog).closeButtonLabel),
+              ),
+            ],
+          ),
+        );
+      },
       icon: _iconForType(type),
       iconColor: _colorForType(type),
       title: title,

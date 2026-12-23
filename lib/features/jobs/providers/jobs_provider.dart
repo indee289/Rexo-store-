@@ -1,7 +1,10 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/utils/admin_notify.dart';
+import '../../../core/utils/application_listings.dart';
 import '../../../services/supabase_service.dart';
+import '../../auth/providers/auth_provider.dart' show currentUserProvider;
+import '../../home/providers/home_provider.dart' show SavedCampaignsNotifier;
 
 // ─── Filter / Search State ────────────────────────────────────────────────────
 
@@ -29,10 +32,11 @@ final myJobsStatusFilterProvider = StateProvider<String>((ref) => 'all');
 //   updated_at pass through unchanged.
 // The original campaigns columns are kept in the map too so nothing else breaks.
 Map<String, dynamic> _mapCampaignToJob(Map<String, dynamic> row) {
-  final totalSlots = row['slots'];
-  final maxSlots = (totalSlots is num && totalSlots.toInt() == 0)
-      ? null
-      : totalSlots;
+  final totalSlots = num.tryParse((row['slots'] ?? row['total_slots'] ?? '').toString());
+  final maxSlots = totalSlots != null && totalSlots.isFinite && totalSlots > 0
+      ? totalSlots.toInt()
+      : null;
+  final payout = num.tryParse((row['payout_per_creator'] ?? row['payoutPerCreator'] ?? '').toString());
 
   return {
     // The `...row` spread carries EVERY raw campaigns column through, so the
@@ -40,10 +44,11 @@ Map<String, dynamic> _mapCampaignToJob(Map<String, dynamic> row) {
     // demo_asset_url) reach jobDetailProvider automatically without ever being
     // named in a .select(...) projection.
     ...row,
-    'payment_amount': row['payout_per_creator'],
+    'id': row['id']?.toString(),
+    'payment_amount': payout != null && payout.isFinite ? payout : null,
     'max_slots': maxSlots,
     // Expose the live cover_image column under the key the job cards read.
-    'cover_image_url': row['cover_image'] ?? row['coverImage'],
+    'cover_image_url': row['cover_image'] ?? row['coverImage'] ?? row['cover_image_url'],
     // created_by mirrors the campaigns.brandId (live camelCase FK column).
     'created_by': row['brandId'] ?? row['brand_id'],
   };
@@ -51,60 +56,41 @@ Map<String, dynamic> _mapCampaignToJob(Map<String, dynamic> row) {
 
 // ─── Available Jobs ───────────────────────────────────────────────────────────
 
-/// All active jobs, filtered by category + search term.
-final availableJobsProvider =
-    FutureProvider<List<Map<String, dynamic>>>((ref) async {
+/// Search and categories share one snapshot of active listings.
+final activeJobsProvider = FutureProvider<List<Map<String, dynamic>>>((ref) async {
+  ref.watch(currentUserProvider);
+  final rows = await SupabaseService.client
+      .from('campaigns')
+      .select()
+      .eq('status', 'active')
+      .order('createdAt', ascending: false)
+      .limit(200);
+  return rows.where((row) => row['id'] != null && (row['payout_model'] ?? row['payoutModel']) == 'job')
+      .map(_mapCampaignToJob).toList();
+});
+
+final jobCategoriesProvider = Provider<AsyncValue<List<String>>>((ref) {
+  return ref.watch(activeJobsProvider).whenData((jobs) {
+    final categories = jobs.map((job) => job['category']?.toString().trim() ?? '')
+        .where((name) => name.isNotEmpty && name != 'All').toSet().toList()..sort();
+    return ['All', ...categories];
+  });
+});
+
+final availableJobsProvider = Provider<AsyncValue<List<Map<String, dynamic>>>>((ref) {
   final category = ref.watch(jobCategoryFilterProvider);
-  final search = ref.watch(jobSearchProvider);
-
-  // NOTE: PostgREST's schema cache on this project refuses to let us FILTER
-  // (.eq/.neq) on payout_model server-side ("column does not exist"), even
-  // though SELECT * returns its value fine. So we fetch active campaigns with
-  // SELECT * (which works — Home shows campaigns) and filter to jobs in Dart.
-  final response = await SupabaseService.client
-      .from('campaigns')
-      .select()
-      .eq('status', 'active')
-      .order('created_at', ascending: false)
-      .limit(200);
-
-  var jobs = List<Map<String, dynamic>>.from(response)
-      .where((row) => row['payout_model'] == 'job')
-      .toList();
-
-  if (category != 'All') {
-    jobs = jobs.where((row) => row['category'] == category).toList();
-  }
-  if (search.isNotEmpty) {
-    final q = search.toLowerCase();
-    jobs = jobs
-        .where((row) =>
-            (row['title'] as String?)?.toLowerCase().contains(q) ?? false)
-        .toList();
-  }
-
-  return jobs.take(100).map(_mapCampaignToJob).toList();
+  final query = ref.watch(jobSearchProvider).trim().toLowerCase();
+  return ref.watch(activeJobsProvider).whenData((jobs) {
+    final filter = jobs.any((job) => job['category']?.toString().trim() == category);
+    return jobs.where((job) {
+      if (filter && category != 'All' && job['category']?.toString().trim() != category) {
+        return false;
+      }
+      return query.isEmpty || (job['title'] ?? '').toString().toLowerCase().contains(query);
+    }).toList();
+  });
 });
 
-/// Distinct categories derived from existing active jobs (dynamic, no hardcode).
-final jobCategoriesProvider = FutureProvider<List<String>>((ref) async {
-  final jobs = await SupabaseService.client
-      .from('campaigns')
-      .select()
-      .eq('status', 'active')
-      .limit(200);
-
-  final cats = <String>{};
-  for (final row in List<Map<String, dynamic>>.from(jobs)) {
-    if (row['payout_model'] != 'job') continue;
-    final cat = row['category'] as String?;
-    if (cat != null && cat.trim().isNotEmpty) cats.add(cat.trim());
-  }
-  final sorted = cats.toList()..sort();
-  return ['All', ...sorted];
-});
-
-/// Slot counts for a single job: returns { filled: int }.
 final jobSlotCountProvider =
     FutureProvider.autoDispose.family<Map<String, dynamic>, String>(
         (ref, jobId) async {
@@ -129,21 +115,22 @@ final jobDetailProvider =
       .select()
       .eq('id', jobId)
       .maybeSingle();
-  if (response == null || response['payout_model'] != 'job') return null;
+  if (response == null || (response['payout_model'] ?? response['payoutModel']) != 'job') return null;
   return _mapCampaignToJob(Map<String, dynamic>.from(response));
 });
 
 /// Whether the current user has already applied to a specific job.
 final hasAppliedToJobProvider =
     FutureProvider.autoDispose.family<bool, String>((ref, jobId) async {
-  final user = SupabaseService.currentUser;
+  final user = ref.watch(currentUserProvider);
   if (user == null) return false;
 
   final response = await SupabaseService.client
       .from('applications')
       .select('id')
       .eq('campaignId', jobId)        // live: camelCase
-      .eq('creatorId', user.id)       // live: camelCase
+      .eq('creatorId', user.id)
+      .limit(1)
       .maybeSingle();
 
   return response != null;
@@ -155,7 +142,7 @@ final hasAppliedToJobProvider =
 /// Optionally filtered by status (pass 'all' for no filter).
 final myJobApplicationsProvider =
     FutureProvider<List<Map<String, dynamic>>>((ref) async {
-  final user = SupabaseService.currentUser;
+  final user = ref.watch(currentUserProvider);
   if (user == null) return [];
 
   final statusFilter = ref.watch(myJobsStatusFilterProvider);
@@ -172,38 +159,20 @@ final myJobApplicationsProvider =
   final response = await query.order('createdAt', ascending: false); // live: createdAt
   final rows = List<Map<String, dynamic>>.from(response);
 
-  // Fetch each job (campaign) separately (avoids embedded-join RLS/PGRST issues)
+  final listings = await applicationListings(rows);
   final enriched = <Map<String, dynamic>>[];
   for (final row in rows) {
-    final campaignId = row['campaignId'] as String?;  // live: camelCase
-    Map<String, dynamic>? jobRow;
-    if (campaignId != null) {
-      try {
-        final campaign = await SupabaseService.client
-            .from('campaigns')
-            .select()
-            .eq('id', campaignId)
-            .maybeSingle();
-        if (campaign != null && campaign['payout_model'] == 'job') {
-          jobRow = _mapCampaignToJob(Map<String, dynamic>.from(campaign));
-        }
-      } catch (_) {}
+    final id = row['campaignId']?.toString();
+    final campaign = listings[id];
+    if (campaign == null || (campaign['payout_model'] ?? campaign['payoutModel']) != 'job') {
+      continue;
     }
-
-    // Safety net: the shared `applications` table also holds real campaign
-    // applications (whose campaign_id points at an is_job=false campaign). For
-    // those the is_job fetch above returns null; skip them so they never render
-    // as phantom "Untitled Job" / ₹0 cards under the all/approved/rejected
-    // filters. Mirrors adminJobSubmissionsProvider's `if (jobRow == null)`.
-    if (jobRow == null) continue;
-
     enriched.add({
       ...row,
-      // Expose the keys the screen reads at row level and the aliases that
-      // legacy code referenced (job_id / applied_at).
-      'job_id': campaignId,
-      'applied_at': row['created_at'],
-      'jobs': jobRow,
+      'id': row['id']?.toString(),
+      'job_id': id,
+      'applied_at': row['createdAt'] ?? row['created_at'],
+      'jobs': _mapCampaignToJob(campaign),
     });
   }
   return enriched;
@@ -216,10 +185,10 @@ final adminJobsProvider = FutureProvider<List<Map<String, dynamic>>>((ref) async
   final response = await SupabaseService.client
       .from('campaigns')
       .select()
-      .order('created_at', ascending: false)
+      .order('createdAt', ascending: false)
       .limit(300);
   return List<Map<String, dynamic>>.from(response)
-      .where((row) => row['payout_model'] == 'job')
+      .where((row) => (row['payout_model'] ?? row['payoutModel']) == 'job')
       .map(_mapCampaignToJob)
       .toList();
 });
@@ -262,7 +231,7 @@ final adminJobSubmissionsProvider =
             .select()
             .eq('id', campaignId)
             .maybeSingle();
-        if (campaign != null && campaign['payout_model'] == 'job') {
+        if (campaign != null && (campaign['payout_model'] ?? campaign['payoutModel']) == 'job') {
           jobRow = _mapCampaignToJob(Map<String, dynamic>.from(campaign));
         }
       } catch (_) {}
@@ -305,6 +274,7 @@ class JobsActionsNotifier extends StateNotifier<AsyncValue<void>> {
   /// UI by hasAppliedToJobProvider; a second apply throws, which the catch below
   /// converts into a returned false + error state.
   Future<bool> applyToJob(String jobId) async {
+    if (state.isLoading) return false;
     state = const AsyncValue.loading();
     try {
       final user = SupabaseService.currentUser;
@@ -324,7 +294,8 @@ class JobsActionsNotifier extends StateNotifier<AsyncValue<void>> {
       state = const AsyncValue.data(null);
       ref.invalidate(myJobApplicationsProvider);
       ref.invalidate(hasAppliedToJobProvider(jobId));
-      ref.invalidate(availableJobsProvider);
+      ref.invalidate(jobSlotCountProvider(jobId));
+      ref.invalidate(activeJobsProvider);
       return true;
     } catch (e, st) {
       state = AsyncValue.error(e, st);
@@ -440,8 +411,7 @@ class JobsActionsNotifier extends StateNotifier<AsyncValue<void>> {
 
       state = const AsyncValue.data(null);
       ref.invalidate(adminJobsProvider);
-      ref.invalidate(availableJobsProvider);
-      ref.invalidate(jobCategoriesProvider);
+      ref.invalidate(activeJobsProvider);
       return true;
     } catch (e, st) {
       state = AsyncValue.error(e, st);
@@ -495,7 +465,7 @@ class JobsActionsNotifier extends StateNotifier<AsyncValue<void>> {
 
       state = const AsyncValue.data(null);
       ref.invalidate(adminJobsProvider);
-      ref.invalidate(availableJobsProvider);
+      ref.invalidate(activeJobsProvider);
       ref.invalidate(jobDetailProvider(jobId));
       return true;
     } catch (e, st) {
@@ -524,7 +494,7 @@ class JobsActionsNotifier extends StateNotifier<AsyncValue<void>> {
 
       state = const AsyncValue.data(null);
       ref.invalidate(adminJobsProvider);
-      ref.invalidate(availableJobsProvider);
+      ref.invalidate(activeJobsProvider);
       return true;
     } catch (e, st) {
       state = AsyncValue.error(e, st);
@@ -684,6 +654,11 @@ final jobsActionsProvider =
   return JobsActionsNotifier(ref);
 });
 
-/// Local in-memory set of saved/bookmarked job ids.
-/// Toggled from the Job Detail screen bookmark icon.
-final savedJobsProvider = StateProvider<Set<String>>((ref) => <String>{});
+class SavedJobsNotifier extends SavedCampaignsNotifier {
+  @override
+  String get storageKey => 'saved_jobs';
+}
+
+final savedJobsProvider = AsyncNotifierProvider<SavedJobsNotifier, Set<String>>(
+  SavedJobsNotifier.new,
+);

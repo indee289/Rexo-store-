@@ -10,7 +10,7 @@ import '../../../core/theme/app_radius.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../../../core/widgets/glass/glass.dart';
-import '../../../services/supabase_service.dart';
+import '../providers/auth_provider.dart';
 
 /// Splash screen — liquid glass.
 ///
@@ -61,10 +61,17 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
     await Future.delayed(const Duration(milliseconds: 700));
     if (!mounted) return;
 
-    if (SupabaseService.isAuthenticated) {
-      context.go(AppRoutes.home);
+    void proceed(AuthState auth) {
+      if (!mounted || auth.isLoading || auth.status == AuthStatus.initial) return;
+      context.go(auth.status == AuthStatus.mfaRequired
+          ? AppRoutes.mfaChallenge
+          : auth.isAuthenticated ? AppRoutes.home : AppRoutes.login);
+    }
+    final auth = ref.read(authProvider);
+    if (auth.isLoading || auth.status == AuthStatus.initial) {
+      ref.listenManual<AuthState>(authProvider, (_, next) => proceed(next));
     } else {
-      context.go(AppRoutes.login);
+      proceed(auth);
     }
   }
 

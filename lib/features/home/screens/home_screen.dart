@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:intl/intl.dart';
 import 'package:rexo_marketplace/core/icons/app_icons.dart';
 
 import '../../../core/router/app_router.dart';
@@ -16,20 +17,27 @@ import '../providers/banners_provider.dart';
 import '../providers/home_provider.dart';
 import '../widgets/featured_campaign_card.dart';
 
-/// Home feed — liquid glass.
-///
-/// The header is now a **pinned** [GlassAppBar] rather than a header that
-/// scrolls away, so the feed visibly refracts through it as you scroll. That is
-/// the whole point of the glass language, and it also keeps the wallet,
-/// notification and inbox actions permanently reachable.
-///
-/// Providers, refresh behaviour, routes and the campaign data mapping are
-/// unchanged.
-class HomeScreen extends ConsumerWidget {
+class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends ConsumerState<HomeScreen> {
+  String _query = '';
+  String _category = 'All';
+
+  @override
+  Widget build(BuildContext context) {
+    final rows = ref.watch(featuredCampaignsProvider).valueOrNull ?? const <Map<String, dynamic>>[];
+    final categories = <String>{
+      'All',
+      for (final row in rows)
+        if ((row['category'] ?? '').toString().trim().isNotEmpty)
+          row['category'].toString().trim(),
+    }.toList();
+    final category = categories.contains(_category) ? _category : 'All';
     final unreadNotifs = ref.watch(unreadNotificationsCountProvider);
     final unreadInbox = ref.watch(visibleConversationsProvider).maybeWhen(
           data: (list) => list.where((c) => c['is_read'] == false).length,
@@ -46,26 +54,31 @@ class HomeScreen extends ConsumerWidget {
         title: 'Campster',
         centerTitle: false,
         automaticallyImplyLeading: false,
-        titleWidget: Text(
-          'Campster',
-          style: AppTextStyles.title1.copyWith(
-            color: AppColors.textPrimary,
-            fontWeight: FontWeight.w800,
-            letterSpacing: -0.5,
-          ),
+        titleWidget: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text.rich(TextSpan(
+            text: 'Campster',
+            style: AppTextStyles.title1.copyWith(
+              color: AppColors.textPrimary, fontWeight: FontWeight.w800,
+              fontSize: 25, letterSpacing: -1.1,
+            ),
+            children: const [
+              TextSpan(text: '.', style: TextStyle(color: AppColors.primary)),
+            ],
+          )),
         ),
         actions: [
           GlassIconButton(
             icon: AppIcons.wallet_2,
             tooltip: 'Wallet',
-            size: 36,
+            size: 42,
             iconSize: 19,
             onTap: () => context.push(AppRoutes.wallet),
           ),
           GlassIconButton(
             icon: AppIcons.notification,
             tooltip: 'Notifications',
-            size: 36,
+            size: 42,
             iconSize: 19,
             badgeCount: unreadNotifs,
             onTap: () => context.push(AppRoutes.notifications),
@@ -73,7 +86,7 @@ class HomeScreen extends ConsumerWidget {
           GlassIconButton(
             icon: AppIcons.message_text,
             tooltip: 'Messages',
-            size: 36,
+            size: 42,
             iconSize: 19,
             badgeCount: unreadInbox,
             onTap: () => context.push(AppRoutes.messages),
@@ -85,17 +98,47 @@ class HomeScreen extends ConsumerWidget {
         backgroundColor: Colors.white,
         edgeOffset: topInset,
         onRefresh: () async {
-          ref.invalidate(featuredCampaignsProvider);
-          ref.invalidate(bannersProvider);
+          ref.invalidate(notificationsProvider);
+          try {
+            await Future.wait([
+              ref.refresh(featuredCampaignsProvider.future),
+              ref.refresh(bannersProvider.future),
+            ]);
+          } catch (_) {
+            // The feed presents its own retry state.
+          }
         },
         child: CustomScrollView(
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           physics: const AlwaysScrollableScrollPhysics(
             parent: ClampingScrollPhysics(),
           ),
           slivers: [
             SliverToBoxAdapter(child: SizedBox(height: topInset)),
             const SliverToBoxAdapter(child: _BannerCarousel()),
-            const _FeedList(),
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(16, 18, 16, 12),
+              sliver: SliverToBoxAdapter(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('Discover campaigns', style: AppTextStyles.title1.copyWith(
+                    fontSize: 26, letterSpacing: -0.9, fontWeight: FontWeight.w800,
+                    color: AppColors.textPrimary,
+                  )),
+                  AppSpacing.gapMd,
+                  GlassTextField.search(
+                    hint: 'Search by campaign, brand or platform',
+                    onChanged: (text) => setState(() => _query = text.trim().toLowerCase()),
+                  ),
+                ]),
+              ),
+            ),
+            if (categories.length > 1)
+              SliverToBoxAdapter(child: GlassChipRow(
+                labels: categories,
+                selectedIndex: categories.indexOf(category),
+                onSelected: (i) => setState(() => _category = categories[i]),
+              )),
+            _FeedList(query: _query, category: category),
             const SliverToBoxAdapter(child: SizedBox(height: AppSpacing.lg)),
           ],
         ),
@@ -131,7 +174,7 @@ class _BannerCarouselState extends ConsumerState<_BannerCarousel> {
     final bannerHeight = (width * 0.42).clamp(160.0, 190.0);
 
     final liveBanners = ref.watch(bannersProvider);
-    final dbBanners = liveBanners.value ?? const <Map<String, dynamic>>[];
+    final dbBanners = liveBanners.valueOrNull ?? const <Map<String, dynamic>>[];
     if (dbBanners.isEmpty) return const SizedBox.shrink();
 
     final slideCount = dbBanners.length;
@@ -192,7 +235,7 @@ class _BannerSlide extends StatelessWidget {
   Widget build(BuildContext context) {
     final imageUrl = banner['image_url'] as String? ?? '';
     final linkType = banner['link_type'] as String? ?? 'none';
-    final campaignId = banner['link_campaign_id'] as String?;
+    final campaignId = banner['link_campaign_id']?.toString();
     final page = banner['link_page'] as String?;
 
     void onTap() {
@@ -240,12 +283,15 @@ class _BannerFallback extends StatelessWidget {
 // ─────────────────────────────────────────────────────────────────────────
 
 class _FeedList extends ConsumerWidget {
-  const _FeedList();
+  const _FeedList({required this.query, required this.category});
+  final String query;
+  final String category;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final async = ref.watch(featuredCampaignsProvider);
-    final saved = ref.watch(savedCampaignsProvider).valueOrNull ?? {};
+    final bookmarks = ref.watch(savedCampaignsProvider);
+    final saved = bookmarks.isLoading ? <String>{} : bookmarks.valueOrNull ?? <String>{};
 
     return async.when(
       loading: () => SliverList(
@@ -269,7 +315,19 @@ class _FeedList extends ConsumerWidget {
         ),
       ),
       data: (rows) {
-        final items = rows.map(_mapCampaign).toList();
+        final items = rows.where((row) {
+          if (category != 'All' && row['category']?.toString().trim() != category) {
+            return false;
+          }
+          return query.isEmpty || ['title', 'brandName', 'brand_name', 'category', 'platform']
+              .any((key) => (row[key] ?? '').toString().toLowerCase().contains(query));
+        }).map(_mapCampaign).toList();
+        if (items.isEmpty && rows.isNotEmpty) {
+          return const SliverToBoxAdapter(child: GlassEmptyState(
+            icon: Icons.search_off, title: 'No matches',
+            message: 'Try another phrase or choose a different category.',
+          ));
+        }
         if (items.isEmpty) {
           return const SliverToBoxAdapter(
             child: GlassEmptyState(
@@ -294,10 +352,13 @@ class _FeedList extends ConsumerWidget {
                 child: FeaturedCampaignCard(
                   data: items[index],
                   saved: saved.contains(items[index].id),
-                  onToggleSave: () {
-                    ref
-                        .read(savedCampaignsProvider.notifier)
+                  onToggleSave: () async {
+                    final ok = await ref.read(savedCampaignsProvider.notifier)
                         .toggle(items[index].id);
+                    if (!ok && context.mounted) {
+                      showGlassSnackBar(context, message: 'Could not update saved campaigns.',
+                          tone: GlassToastTone.error);
+                    }
                   },
                   onTap: () => context.push('/campaigns/${items[index].id}'),
                 ),
@@ -348,15 +409,15 @@ class _FeedCardSkeleton extends StatelessWidget {
   }
 }
 
-// ── Data mapping helpers (unchanged) ─────────────────────────────────────
+// ── Campaign display values ─────────────────────────────────────
 
 FeaturedCampaignData _mapCampaign(Map<String, dynamic> c) {
   int asInt(dynamic v) =>
       v is int ? v : (v is num ? v.toInt() : int.tryParse('${v ?? ''}') ?? 0);
 
-  final filled = asInt(c['filled_slots']);
-  final total = asInt(c['slots'] ?? c['total_slots']);
-  final pct = total > 0 ? ((filled / total) * 100).round().clamp(0, 100) : 0;
+  final filled = asInt(c['filled_slots'] ?? c['filledSlots']);
+  final total = asInt(c['slots'] ?? c['total_slots'] ?? c['totalSlots']);
+
   final platform = (c['platform'] ?? '').toString();
   final perCreator = c['payout_per_creator'] ?? c['payoutPerCreator'];
 
@@ -368,30 +429,18 @@ FeaturedCampaignData _mapCampaign(Map<String, dynamic> c) {
         (c['cover_image'] ?? c['coverImage'] ?? c['cover_image_url'] ?? '')
             .toString(),
     private: c['is_private'] == true || c['hidden'] == true,
-    platforms: platform.isEmpty ? const [] : [platform],
-    paidOutPercent: pct,
+    platforms: platform.split(',').map((p) => p.trim()).where((p) => p.isNotEmpty).toList(),
+    filled: filled,
+    slots: total,
     budgetText: _money(c['budget']),
-    rateText: _rate(perCreator),
+    rateText: _money(perCreator),
   );
 }
 
-String _grouped(double v) {
-  final s = v.toStringAsFixed(0);
-  final buf = StringBuffer();
-  for (int i = 0; i < s.length; i++) {
-    if (i > 0 && (s.length - i) % 3 == 0) buf.write(',');
-    buf.write(s[i]);
-  }
-  return buf.toString();
-}
+final _rupees = NumberFormat('#,##,##0.##', 'en_IN');
 
 String _money(dynamic value) {
-  final v = double.tryParse('${value ?? ''}') ?? 0;
-  return '₹${_grouped(v)}';
-}
-
-String _rate(dynamic value) {
-  final v = double.tryParse('${value ?? ''}') ?? 0;
-  if (v <= 0) return '—';
-  return '₹${_grouped(v)}';
+  final amount = double.tryParse(value?.toString() ?? '');
+  if (amount == null || !amount.isFinite || amount < 0) return '—';
+  return '₹${_rupees.format(amount)}';
 }

@@ -55,6 +55,7 @@ class _JobsScreenState extends ConsumerState<JobsScreen>
   @override
   void initState() {
     super.initState();
+    _searchController.text = ref.read(jobSearchProvider);
     _tabController = TabController(length: 2, vsync: this);
   }
 
@@ -98,18 +99,27 @@ class _AvailableJobsTab extends ConsumerStatefulWidget {
 }
 
 class _AvailableJobsTabState extends ConsumerState<_AvailableJobsTab> {
+  bool _savedOnly = false;
+
   @override
   Widget build(BuildContext context) {
-    final jobs = ref.watch(availableJobsProvider);
+    final saved = ref.watch(savedJobsProvider);
+    final jobs = ref.watch(availableJobsProvider).whenData((items) {
+      if (!_savedOnly) return items;
+      final ids = saved.valueOrNull ?? <String>{};
+      return items.where((job) => ids.contains(job['id'])).toList();
+    });
     final categories = ref.watch(jobCategoriesProvider);
     final selectedCategory = ref.watch(jobCategoryFilterProvider);
 
     return RefreshIndicator(
       color: AppColors.primary,
       onRefresh: () async {
-        ref.invalidate(availableJobsProvider);
-        ref.invalidate(jobCategoriesProvider);
-        await ref.read(availableJobsProvider.future);
+        try {
+          await ref.refresh(activeJobsProvider.future);
+        } catch (_) {
+          // The list renders the provider error and retry action.
+        }
       },
       child: CustomScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
@@ -122,12 +132,21 @@ class _AvailableJobsTabState extends ConsumerState<_AvailableJobsTab> {
                 AppSpacing.lg,
                 AppSpacing.md,
               ),
-              child: GlassTextField.search(
-                controller: widget.searchController,
-                hint: 'Search jobs…',
-                onChanged: (val) =>
-                    ref.read(jobSearchProvider.notifier).state = val,
-              ),
+              child: Row(children: [
+                Expanded(child: GlassTextField.search(
+                  controller: widget.searchController,
+                  hint: 'Search jobs…',
+                  onChanged: (val) => ref.read(jobSearchProvider.notifier).state = val,
+                )),
+                AppSpacing.gapSm,
+                IconButton(
+                  tooltip: _savedOnly ? 'Show all jobs' : 'Show saved jobs',
+                  isSelected: _savedOnly,
+                  selectedIcon: const Icon(Icons.bookmark, color: AppColors.primary),
+                  icon: const Icon(Icons.bookmark_border),
+                  onPressed: saved.isLoading ? null : () => setState(() => _savedOnly = !_savedOnly),
+                ),
+              ]),
             ),
           ),
 
@@ -155,13 +174,12 @@ class _AvailableJobsTabState extends ConsumerState<_AvailableJobsTab> {
 
           jobs.when(
             data: (list) => list.isEmpty
-                ? const SliverFillRemaining(
+                ? SliverFillRemaining(
                     hasScrollBody: false,
                     child: GlassEmptyState(
                       icon: AppIcons.briefcase,
-                      title: 'No jobs available',
-                      message:
-                          'Check back soon — new jobs get posted regularly.',
+                      title: _savedOnly ? 'No matching saved jobs' : 'No matching jobs',
+                      message: 'Try another search or change the filters.',
                     ),
                   )
                 : SliverPadding(
@@ -196,7 +214,7 @@ class _AvailableJobsTabState extends ConsumerState<_AvailableJobsTab> {
               hasScrollBody: false,
               child: GlassErrorState(
                 message: ErrorUtils.sanitize(e),
-                onRetry: () => ref.invalidate(availableJobsProvider),
+                onRetry: () => ref.invalidate(activeJobsProvider),
               ),
             ),
           ),
@@ -379,8 +397,11 @@ class _MyJobsTab extends ConsumerWidget {
     return RefreshIndicator(
       color: AppColors.primary,
       onRefresh: () async {
-        ref.invalidate(myJobApplicationsProvider);
-        await ref.read(myJobApplicationsProvider.future);
+        try {
+          await ref.refresh(myJobApplicationsProvider.future);
+        } catch (_) {
+          // Render the retry view below.
+        }
       },
       child: CustomScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
@@ -462,7 +483,7 @@ class _MyJobCard extends StatelessWidget {
     final paymentAmount = (job['payment_amount'] as num?)?.toDouble() ?? 0.0;
     final status = application['status'] as String? ?? 'applied';
     final rejectionReason = application['rejection_reason'] as String?;
-    final applicationId = application['id'] as String? ?? '';
+    final applicationId = application['id']?.toString() ?? '';
 
     final showReason = status == 'rejected' &&
         rejectionReason != null &&

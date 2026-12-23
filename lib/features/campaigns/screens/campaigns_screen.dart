@@ -40,8 +40,11 @@ class CampaignsScreen extends ConsumerWidget {
         // Without this the spinner would appear under the pinned header.
         edgeOffset: MediaQuery.of(context).padding.top + kToolbarHeight,
         onRefresh: () async {
-          ref.invalidate(appliedCampaignsProvider);
-          await ref.read(appliedCampaignsProvider.future);
+          try {
+            await ref.refresh(myApplicationsProvider.future);
+          } catch (_) {
+            // Render the retry view below.
+          }
         },
         child: CustomScrollView(
           physics: const AlwaysScrollableScrollPhysics(
@@ -66,7 +69,7 @@ class CampaignsScreen extends ConsumerWidget {
                 hasScrollBody: false,
                 child: GlassErrorState(
                   message: ErrorUtils.sanitize(error),
-                  onRetry: () => ref.invalidate(appliedCampaignsProvider),
+                  onRetry: () => ref.invalidate(myApplicationsProvider),
                 ),
               ),
             ),

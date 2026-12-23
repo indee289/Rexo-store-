@@ -42,8 +42,14 @@ class WalletScreen extends ConsumerWidget {
         backgroundColor: Colors.white,
         edgeOffset: MediaQuery.of(context).padding.top + kToolbarHeight,
         onRefresh: () async {
-          ref.invalidate(walletProvider);
-          ref.invalidate(transactionsProvider);
+          try {
+            await Future.wait<dynamic>([
+              ref.refresh(walletProvider.future),
+              ref.refresh(transactionsProvider.future),
+            ]);
+          } catch (_) {
+            // Both sections render their own error state.
+          }
         },
         child: CustomScrollView(
           physics: const AlwaysScrollableScrollPhysics(
@@ -52,7 +58,6 @@ class WalletScreen extends ConsumerWidget {
           slivers: [
             const GlassLargeTitleHeader(
               title: 'Wallet',
-              automaticallyImplyLeading: false,
             ),
 
             SliverToBoxAdapter(
@@ -66,7 +71,12 @@ class WalletScreen extends ConsumerWidget {
                 child: walletAsync.when(
                   data: (wallet) => _BalanceBlock(wallet: wallet),
                   loading: () => const _BalanceSkeleton(),
-                  error: (e, _) => const _BalanceBlock(wallet: null),
+                  error: (e, _) => GlassErrorState(
+                    compact: true,
+                    title: 'Balance unavailable',
+                    message: ErrorUtils.sanitize(e),
+                    onRetry: () => ref.invalidate(walletProvider),
+                  ),
                 ),
               ),
             ),
@@ -79,15 +89,14 @@ class WalletScreen extends ConsumerWidget {
                       icon: AppIcons.receipt,
                       title: 'No activity yet',
                       message:
-                          'Your earnings and withdrawals will appear here.',
+                          'Your withdrawal requests will appear here.',
                       compact: true,
                     ),
                   );
                 }
-                final visible = transactions.take(20).toList();
                 return SliverToBoxAdapter(
                   child: GlassSection(
-                    title: 'Recent activity',
+                    title: 'Withdrawals',
                     padding: EdgeInsets.fromLTRB(
                       AppSpacing.lg,
                       0,
@@ -95,7 +104,7 @@ class WalletScreen extends ConsumerWidget {
                       MediaQuery.of(context).padding.bottom + AppSpacing.xxl,
                     ),
                     children: [
-                      for (final t in visible) _TransactionRow(transaction: t),
+                      for (final t in transactions) _TransactionRow(transaction: t),
                     ],
                   ),
                 );
@@ -153,9 +162,9 @@ class _BalanceBlock extends StatelessWidget {
         GlassSurface(
           level: GlassLevel.card,
           borderRadius: AppRadius.allXl,
-          gradient: AppColors.primaryGradient,
+          tint: AppColors.textPrimary,
           bordered: false,
-          shadow: AppElevation.brand(false),
+          shadow: AppElevation.card(false),
           padding: const EdgeInsets.all(AppSpacing.xl),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,

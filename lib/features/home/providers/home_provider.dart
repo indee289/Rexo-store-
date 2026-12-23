@@ -2,27 +2,24 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../services/supabase_service.dart';
+import '../../auth/providers/auth_provider.dart' show currentUserProvider;
 
 /// Provider for selected category filter
 final selectedCategoryProvider = StateProvider<String>((ref) => 'All');
 
 /// Provider for featured campaigns (active, ordered by newest)
 final featuredCampaignsProvider = FutureProvider<List<Map<String, dynamic>>>((ref) async {
-  try {
-    final response = await SupabaseService.client
-        .from('campaigns')
-        .select()
-        .eq('status', 'active')
-        .order('createdAt', ascending: false)
-        .limit(30);
+  ref.watch(currentUserProvider);
+  final response = await SupabaseService.client
+      .from('campaigns')
+      .select()
+      .eq('status', 'active')
+      .order('createdAt', ascending: false)
+      .limit(200);
 
-    return List<Map<String, dynamic>>.from(response)
-        .where((row) => row['payout_model'] != 'job')
-        .take(10)
-        .toList();
-  } catch (_) {
-    return [];
-  }
+  return response.where((row) =>
+      (row['payout_model'] ?? row['payoutModel']) != 'job' &&
+      (row['id'] ?? '').toString().isNotEmpty).toList();
 });
 
 /// Provider for trending creators (ordered by followers desc)
@@ -115,26 +112,42 @@ final homeUserProfileProvider = FutureProvider<Map<String, dynamic>?>((ref) asyn
 
 /// Notifier that persists bookmarked campaign ids to SharedPreferences.
 class SavedCampaignsNotifier extends AsyncNotifier<Set<String>> {
-  static const _key = 'saved_campaigns';
+  String get storageKey => 'saved_campaigns';
 
   @override
   Future<Set<String>> build() async {
+    final id = ref.watch(currentUserProvider)?.id;
+    if (id == null) return <String>{};
     final prefs = await SharedPreferences.getInstance();
-    final list = prefs.getStringList(_key) ?? [];
-    return Set<String>.from(list);
+    final key = '$storageKey:$id';
+    // Claim the pre-upgrade device list once, without copying it to later users.
+    final legacy = prefs.getStringList('saved_campaigns');
+    if (storageKey == 'saved_campaigns' && legacy != null && !prefs.containsKey(key) &&
+        ref.read(currentUserProvider)?.id == id) {
+      if (await prefs.setStringList(key, legacy)) {
+        await prefs.remove('saved_campaigns');
+      }
+    }
+    return (prefs.getStringList(key) ?? const <String>[]).toSet();
   }
 
-  Future<void> toggle(String campaignId) async {
-    final current = state.valueOrNull ?? {};
-    final next = Set<String>.from(current);
-    if (next.contains(campaignId)) {
-      next.remove(campaignId);
-    } else {
-      next.add(campaignId);
-    }
+  Future<bool> toggle(String campaignId) async {
+    final id = ref.read(currentUserProvider)?.id;
+    if (id == null || state.isLoading || state.hasError) return false;
+    final previous = state.requireValue;
+    final next = {...previous};
+    if (!next.add(campaignId)) next.remove(campaignId);
     state = AsyncData(next);
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setStringList(_key, next.toList());
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (await prefs.setStringList('$storageKey:$id', next.toList())) {
+        return true;
+      }
+    } catch (_) {
+      // Restore only if this write still describes the visible state.
+    }
+    if (identical(state.valueOrNull, next)) state = AsyncData(previous);
+    return false;
   }
 
   bool isSaved(String campaignId) {

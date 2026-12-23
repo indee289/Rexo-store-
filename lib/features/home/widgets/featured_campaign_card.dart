@@ -16,7 +16,8 @@ class FeaturedCampaignData {
   final String imageUrl;
   final bool private;
   final List<String> platforms; // e.g. ["instagram","tiktok"]
-  final int paidOutPercent; // 0..100
+  final int filled;
+  final int slots;
   final String budgetText; // e.g. "₹10,000"
   final String rateText; // e.g. "₹2,500 / 1M"
 
@@ -27,19 +28,14 @@ class FeaturedCampaignData {
     required this.imageUrl,
     required this.private,
     required this.platforms,
-    required this.paidOutPercent,
+    required this.filled,
+    required this.slots,
     required this.budgetText,
     required this.rateText,
   });
 }
 
-/// Campaign card — liquid glass.
-///
-/// Was an opaque white `Container` with a 0.8px grey border, a flat drop
-/// shadow and hardcoded `TextStyle`s. Now a [GlassCard] with the shared spring
-/// press, tokenised type, a glass progress track filled with the brand
-/// gradient, and the bookmark as a real 44pt tap target instead of a bare
-/// 20px icon.
+/// A campaign brief with optional cover, creator rate and slot occupancy.
 class FeaturedCampaignCard extends StatelessWidget {
   final FeaturedCampaignData data;
   final bool saved;
@@ -56,155 +52,81 @@ class FeaturedCampaignCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GlassCard(
+    final capped = data.slots > 0;
+    final filled = capped ? data.filled.clamp(0, data.slots) : 0;
+    return GlassCard.bare(
       onTap: onTap,
       borderRadius: AppRadius.allLg,
-      padding: const EdgeInsets.all(AppSpacing.md),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _Thumbnail(imageUrl: data.imageUrl, category: data.category),
-              AppSpacing.gapMd,
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.only(top: 2),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        data.title,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppTextStyles.headline.copyWith(
-                          color: AppColors.textPrimary,
-                          fontWeight: FontWeight.w700,
-                          fontSize: 15,
-                          height: 1.25,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      _PlatformRow(
-                        platforms: data.platforms,
-                        private: data.private,
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              GlassIconButton.bare(
-                icon: AppIcons.bookmark,
-                onTap: onToggleSave,
-                size: 36,
-                iconSize: 20,
-                color: saved ? AppColors.primary : AppColors.textSecondary,
-                tooltip: saved ? 'Remove from saved' : 'Save campaign',
-              ),
-            ],
-          ),
-          AppSpacing.gapMd,
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Flexible(
-                child: _Metric(
-                  label: 'Paid out',
-                  value: '${data.paidOutPercent}%',
-                  suffix: ' / ${data.budgetText}',
-                ),
-              ),
-              AppSpacing.gapMd,
-              Flexible(
-                child: _Metric(
-                  label: 'Rate',
-                  value: data.rateText,
-                  alignEnd: true,
-                ),
-              ),
-            ],
-          ),
-          AppSpacing.gapSm,
-          _ProgressTrack(percent: data.paidOutPercent),
-        ],
-      ),
-    );
-  }
-}
-
-/// Square thumbnail with the category on a bottom scrim.
-class _Thumbnail extends StatelessWidget {
-  const _Thumbnail({required this.imageUrl, required this.category});
-
-  final String imageUrl;
-  final String category;
-
-  @override
-  Widget build(BuildContext context) {
-    return ClipRRect(
-      borderRadius: AppRadius.allSm,
-      child: SizedBox(
-        width: 64,
-        height: 64,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            CachedImage(
-              imageUrl: imageUrl.isEmpty ? null : imageUrl,
-              fit: BoxFit.cover,
-              errorBuilder: (_) => const _ThumbPlaceholder(),
-              placeholderBuilder: (_) => const _ThumbPlaceholder(),
-            ),
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 0,
-              child: Container(
-                padding: const EdgeInsets.fromLTRB(5, 10, 5, 3),
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.bottomCenter,
-                    end: Alignment.topCenter,
-                    colors: [
-                      Colors.black.withOpacity(0.74),
-                      Colors.transparent,
-                    ],
-                  ),
-                ),
-                alignment: Alignment.bottomLeft,
-                // White on a dark scrim stays readable over any artwork.
-                child: Text(
-                  category,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppTextStyles.caption2.copyWith(
-                    color: Colors.white,
-                    fontWeight: FontWeight.w700,
-                  ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        if (data.imageUrl.isNotEmpty)
+          ClipRRect(
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(AppRadius.lg)),
+            child: AspectRatio(
+              aspectRatio: 2.15,
+              child: CachedImage(
+                imageUrl: data.imageUrl,
+                fit: BoxFit.cover,
+                errorBuilder: (_) => ColoredBox(
+                  color: AppColors.primaryBg,
+                  child: Center(child: Text(data.category, style: AppTextStyles.title2)),
                 ),
               ),
             ),
-          ],
+          ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 10, 0),
+          child: Row(children: [
+            Expanded(child: Text(data.category.toUpperCase(), maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppTextStyles.caption1.copyWith(
+                color: AppColors.primary, fontWeight: FontWeight.w800, letterSpacing: 1.1,
+              ),
+            )),
+            _PlatformRow(platforms: data.platforms.take(4).toList(), private: data.private),
+            IconButton(
+              tooltip: saved ? 'Remove from saved' : 'Save campaign',
+              onPressed: onToggleSave,
+              icon: Icon(saved ? Icons.bookmark : Icons.bookmark_border,
+                color: saved ? AppColors.primary : AppColors.textSecondary),
+            ),
+          ]),
         ),
-      ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(data.title, maxLines: 2, overflow: TextOverflow.ellipsis,
+              style: AppTextStyles.title3.copyWith(fontSize: 20, height: 1.18,
+                letterSpacing: -0.55, color: AppColors.textPrimary, fontWeight: FontWeight.w700)),
+            const Divider(height: 28, color: AppColors.separator),
+            Row(children: [
+              Expanded(child: _amount('Per creator', data.rateText, AppColors.primary)),
+              AppSpacing.gapMd,
+              Expanded(child: _amount('Budget', data.budgetText, AppColors.textPrimary)),
+              const Icon(Icons.arrow_forward_rounded, size: 20, color: AppColors.textSecondary),
+            ]),
+            if (capped) ...[
+              AppSpacing.gapLg,
+              LinearProgressIndicator(
+                value: filled / data.slots, minHeight: 3,
+                color: AppColors.primary, backgroundColor: AppColors.surfaceAlt,
+              ),
+              AppSpacing.gapSm,
+              Text('$filled of ${data.slots} slots filled',
+                style: AppTextStyles.caption1.copyWith(color: AppColors.textSecondary)),
+            ],
+          ]),
+        ),
+      ]),
     );
   }
-}
 
-class _ThumbPlaceholder extends StatelessWidget {
-  const _ThumbPlaceholder();
-
-  @override
-  Widget build(BuildContext context) {
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: AppColors.primary.withOpacity(0.10),
-      ),
-      child: const Center(
-        child: Icon(AppIcons.gallery, size: 20, color: AppColors.primaryLight),
-      ),
-    );
+  Widget _amount(String label, String value, Color color) {
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text(label, style: AppTextStyles.caption1.copyWith(color: AppColors.textSecondary)),
+      AppSpacing.gapXs,
+      FittedBox(fit: BoxFit.scaleDown, child: Text(value, maxLines: 1,
+        style: AppTextStyles.headline.copyWith(color: color, fontWeight: FontWeight.w700))),
+    ]);
   }
 }
 
@@ -253,99 +175,5 @@ class _PlatformRow extends StatelessWidget {
     }
     if (icons.isEmpty) return const SizedBox.shrink();
     return Row(mainAxisSize: MainAxisSize.min, children: icons);
-  }
-}
-
-/// Recessed glass track filled with the brand gradient.
-class _ProgressTrack extends StatelessWidget {
-  const _ProgressTrack({required this.percent});
-
-  final int percent;
-
-  @override
-  Widget build(BuildContext context) {
-    final value = percent.clamp(0, 100) / 100.0;
-
-    return ClipRRect(
-      borderRadius: AppRadius.pillAll,
-      child: Container(
-        height: 7,
-        decoration: BoxDecoration(
-          color: AppColors.textPrimary.withOpacity(0.08),
-          borderRadius: AppRadius.pillAll,
-        ),
-        child: Align(
-          alignment: Alignment.centerLeft,
-          child: FractionallySizedBox(
-            widthFactor: value == 0 ? 0.0 : value,
-            child: const DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: AppColors.primaryGradient,
-                borderRadius: AppRadius.pillAll,
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Label above a value, with an optional muted suffix.
-class _Metric extends StatelessWidget {
-  const _Metric({
-    required this.label,
-    required this.value,
-    this.suffix,
-    this.alignEnd = false,
-  });
-
-  final String label;
-  final String value;
-  final String? suffix;
-  final bool alignEnd;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment:
-          alignEnd ? CrossAxisAlignment.end : CrossAxisAlignment.start,
-      children: [
-        Text(
-          label,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: AppTextStyles.caption1.copyWith(
-            color: AppColors.textSecondary,
-            fontWeight: FontWeight.w500,
-          ),
-        ),
-        const SizedBox(height: 3),
-        RichText(
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          textAlign: alignEnd ? TextAlign.end : TextAlign.start,
-          text: TextSpan(
-            children: [
-              TextSpan(
-                text: value,
-                style: AppTextStyles.headline.copyWith(
-                  color: AppColors.textPrimary,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-              if (suffix != null)
-                TextSpan(
-                  text: suffix,
-                  style: AppTextStyles.footnote.copyWith(
-                    color: AppColors.textSecondary,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ],
-    );
   }
 }
